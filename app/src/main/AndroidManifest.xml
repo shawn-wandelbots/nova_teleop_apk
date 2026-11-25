@@ -22,7 +22,6 @@
 
         <!-- PICO: launch as an immersive app; controllers are used; body tracking ("swift") feature.
              Unchanged from the version without a setup screen: the immersive activity needs them. -->
-        <meta-data android:name="pvr.app.type" android:value="vr" />
         <meta-data android:name="controller" android:value="1" />
         <meta-data android:name="PICO.swift.feature" android:value="1" />
 
@@ -52,6 +51,9 @@
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
             tools:ignore="NonResizeableActivity">
             <meta-data android:name="android.app.lib_name" android:value="nova_teleop" />
+            <!-- PICO: only this activity is immersive. At application level this flag made the
+                 system treat the 2D setup panel as a VR app too, and the panel was not drawn. -->
+            <meta-data android:name="pvr.app.type" android:value="vr" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="org.khronos.openxr.intent.category.IMMERSIVE_HMD" />
