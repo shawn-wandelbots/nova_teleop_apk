@@ -77,3 +77,28 @@ XR_META_vulkan_swapchain_create_info
 XR_MND_headless
 XR_MSFT_composition_layer_reprojection
 ```
+
+## After updating to PICO OS 5.15.7 (same day)
+
+Runtime version 112.22304.0, 69 extensions, none removed. Blend modes unchanged.
+`XR_BD_body_tracking` is now offered. Newly listed:
+
+```
+XR_BD_body_tracking
+XR_BD_future_progress
+XR_BD_spatial_anchor
+XR_BD_spatial_anchor_sharing
+XR_BD_spatial_mesh
+XR_BD_spatial_plane
+XR_BD_spatial_scene
+XR_BD_spatial_sensing
+XR_EXT_frame_synthesis
+XR_EXT_interaction_render_model
+XR_EXT_render_model
+XR_EXT_spatial_anchor
+XR_EXT_spatial_entity
+XR_EXT_spatial_persistence
+XR_EXT_spatial_persistence_operations
+XR_EXT_spatial_plane_tracking
+XR_KHR_locate_spaces
+```
