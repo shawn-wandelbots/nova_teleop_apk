@@ -1,0 +1,13 @@
+#pragma once
+#include <string>
+#include <utility>
+#include <vector>
+
+struct android_app;
+
+// Intent extras of the launching intent for the given keys (any extra type, converted with toString()).
+std::vector<std::pair<std::string, std::string>> read_intent_extras(android_app* app,
+                                                                    const std::vector<std::string>& keys);
+
+// getExternalFilesDir(null) (created if missing); empty on failure.
+std::string external_files_dir(android_app* app);
