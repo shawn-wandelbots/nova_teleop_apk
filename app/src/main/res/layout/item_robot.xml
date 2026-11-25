@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="@dimen/nova_space_8"
+    android:background="@drawable/nova_row"
+    android:clickable="true"
+    android:focusable="true"
+    android:minHeight="@dimen/nova_button_height_large"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/nova_space_20"
+    android:paddingTop="@dimen/nova_space_16"
+    android:paddingEnd="@dimen/nova_space_20"
+    android:paddingBottom="@dimen/nova_space_16">
+
+    <TextView
+        android:id="@+id/robot_address"
+        style="@style/NovaText.Address"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <TextView
+        android:id="@+id/robot_via"
+        style="@style/NovaText.Muted"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/nova_space_4" />
+
+    <TextView
+        android:id="@+id/robot_detail"
+        style="@style/NovaText.Muted"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/nova_space_4" />
+
+    <TextView
+        android:id="@+id/robot_mode"
+        style="@style/NovaText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/nova_space_4" />
+</LinearLayout>

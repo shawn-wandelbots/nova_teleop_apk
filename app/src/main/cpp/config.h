@@ -1,4 +1,5 @@
-// App configuration: defaults < config file < intent extras. Plain C++17, host-testable.
+// App configuration: defaults < setup-screen settings file < adb config file < intent extras.
+// Plain C++17, host-testable.
 #pragma once
 #include <string>
 #include <vector>
@@ -13,6 +14,7 @@ struct Config {
     std::string pose_time = "now";       // now | display (predicted display time)
     bool body_require_tracked = false;   // additionally require allJointPosesTracked for body data
     std::string reference_space = "auto"; // auto (LOCAL_FLOOR > STAGE > LOCAL) | local_floor | stage | local
+    int discovery_port = 39501;          // NTD1 discovery port; used by the setup screen only, never by the sender
 };
 
 // Applies one key/value pair. Unknown key or bad value: returns false and sets *err.

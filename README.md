@@ -1,4 +1,4 @@
-# Nova_teleop (PICO 4 Ultra Enterprise headset app)
+# Wandelbots NOVA Teleop (PICO 4 Ultra Enterprise headset app)
 
 Tracking front end for teleoperating a humanoid robot from a PICO 4 Ultra Enterprise headset with
 two controllers and PICO motion trackers. The operator works by line of sight: the app shows
@@ -10,10 +10,15 @@ The app is **only a sensor**. It never invents button presses, grip values or jo
 nothing trustworthy to send it sends nothing; the robot side treats silence as loss of input.
 
 The robot-side receiver lives in the companion repository `nova_teleop_bridge`. The datagram
-format is its `docs/WIRE_FORMAT.md` ("NTB1", version 1), unchanged.
+format is its `docs/WIRE_FORMAT.md` ("NTB1", version 1), unchanged. Robots are found with the
+discovery protocol in its `docs/DISCOVERY.md` ("NTD1", version 1).
 
-**Status: builds, host-tested, NOT yet run on a headset.** Everything that needs the device is
-listed under [Not verified on the device](#not-verified-on-the-device).
+The app has **one icon**. It opens a 2D **setup panel** (robot address, "Find robots",
+connection check, a few settings); "Start teleop" there starts the immersive passthrough view.
+
+**Status: builds, host-tested; the setup panel and discovery have NOT been run on a headset.**
+Everything that needs the device is listed under
+[Not verified on the device](#not-verified-on-the-device).
 
 ## Layout
 
@@ -21,6 +26,23 @@ listed under [Not verified on the device](#not-verified-on-the-device).
 app/
   build.gradle                 Android application module (NativeActivity, arm64-v8a only)
   src/main/AndroidManifest.xml
+  src/main/java/com/novateleop/app/
+    SetupActivity.java         setup panel (launcher entry): address, discovery, check, start
+    TeleopActivity.java        immersive activity: NativeActivity subclass, restarts on new settings
+    WifiNet.java               headset's own IPv4 address / prefix (no SSID, no location permission)
+  src/main/java/com/novateleop/discovery/   pure Java, no android.* imports, host-tested
+    DiscoveryScanner.java      LLMNR + NTD1 scan, connection check (java.net only)
+    LlmnrCodec.java            LLMNR query builder / response parser
+    ProbeCodec.java, BridgeInfo.java, MiniJson.java   NTD1 probe / reply
+    TeleopSettings.java        the settings file shared with the native code
+    NetUtil.java, RobotEntry.java
+  src/main/res/
+    values/colors.xml          ALL colours (Wandelbots NOVA design tokens, Zero Gravity dark)
+    values/dimens.xml          ALL sizes (radius / spacing tokens, headset text sizes)
+    values/strings.xml         ALL texts;  values/styles.xml  theme and widget styles
+    values/config.xml          LLMNR host names (`hdu`), scan timing
+    font/inter_variable.ttf    Inter (SIL OFL 1.1, licence in licenses/Inter-OFL-1.1.txt)
+    layout/, drawable/, color/
   src/main/cpp/
     main.cpp                   OpenXR session, passthrough, tracking, status square, logging
     android_util.cpp/.h        JNI: intent extras, external files dir
@@ -28,7 +50,9 @@ app/
     config.cpp/.h              config file / key=value parser (plain C++)
     wire.cpp/.h                NTB1 packer (plain C++, no Android/OpenXR dependency)
     log.h, CMakeLists.txt
-tests/host/                    host test: g++ build of wire/config/sender + Python reference decoder
+tests/host/                    host tests: Java discovery tests (incl. loopback against the Python
+                               bridge), g++ build of wire/config/sender + Python reference decoder
+licenses/                      third-party licences that must travel with the app (Inter font)
 docs/                          research: device capabilities, feasibility, XRoboToolkit conventions
 build.gradle, settings.gradle, gradle.properties, gradlew, gradle/wrapper/
 ```
@@ -42,17 +66,35 @@ used.
 
 ```
 ./gradlew --no-daemon assembleDebug
-# -> app/build/outputs/apk/debug/app-debug.apk   (debug-signed, about 2.8 MB)
+# -> app/build/outputs/apk/debug/app-debug.apk   (debug-signed, about 3.9 MB)
 ```
 
-Package `com.novateleop.app`, label "Nova Teleop", min SDK 29, target SDK 34, ABI `arm64-v8a`.
-Permissions: `INTERNET` plus the two OpenXR runtime-broker permissions merged from the loader AAR.
+Package `com.novateleop.app`, label "Wandelbots NOVA Teleop", min SDK 29, target SDK 34, ABI
+`arm64-v8a`. The Java part uses framework classes only (no AndroidX, no Kotlin, no new
+dependencies). Permissions: `INTERNET`; for discovery `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`
+and `CHANGE_WIFI_MULTICAST_STATE` (all install-time, no prompt; the location permission is not
+requested, so the SSID is never read); plus the two OpenXR runtime-broker permissions merged from
+the loader AAR.
 
 ## Host test (no headset)
 
 ```
 tests/host/run.sh [path/to/nova_teleop_bridge]     # default: ../nova_teleop_bridge
 ```
+
+Needs `javac`/`java` (any JDK 8+; `JAVA_HOME` is used if set), `g++` and `python3`, and a bridge
+checkout that has `robot/discovery.py`. Loopback only, UDP ports 39600 and above.
+
+1. **Java discovery test** (`tests/host/java/DiscoveryHostTest.java`, plain `javac`, no Android
+   SDK and no test framework): compiles the `com.novateleop.discovery` package with `--release 8`,
+   then checks the LLMNR query bytes and the response parser (compression pointers, several
+   records, truncation, pointer loops, random garbage), the NTD1 probe/reply codec, the JSON
+   reader and the settings file. Finally it starts the bridge's **real Python program**
+   (`robot/teleop_bridge.py --dry-run` on loopback) and lets the Java scanner find it: the Java
+   probe is answered by the Python responder, a fake LLMNR responder plays the robot's operating
+   system, and the results must merge into one entry.
+2. **C++ / wire test**, as before; it additionally checks that `config.cpp` reads the settings
+   file written by the Java side in step 1.
 
 Compiles `wire.cpp`, `config.cpp` and `sender.cpp` with the host `g++`, writes five sample
 datagrams (with and without body, controllers present/missing, nothing valid), then decodes them
@@ -64,22 +106,124 @@ exactly, including a byte-for-byte re-pack. It also runs the sender thread over 
 
 ```
 adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
 
-# start with settings given on the command line (-S force-stops a running instance first, which
-# is required: extras are only read at start-up)
-adb shell am start -S -n com.novateleop.app/android.app.NativeActivity \
+**In the headset:** open "Wandelbots NOVA Teleop" from the app library. See
+[Setup screen](#setup-screen).
+
+**With adb** (unchanged in spirit; note the activity is now `.TeleopActivity`, a thin
+`NativeActivity` subclass, no longer `android.app.NativeActivity`):
+
+```
+# immersive view directly, settings on the command line (-S force-stops a running instance first)
+adb shell am start -S -n com.novateleop.app/.TeleopActivity \
     --es robot_ip 192.168.1.20 --ei robot_port 39500
 
+adb shell am start -n com.novateleop.app/.SetupActivity      # the setup panel
 adb logcat -s nova_teleop          # everything the app reports, INFO level
 adb shell am force-stop com.novateleop.app
 ```
 
-On the robot, the bridge's `--sender-ip` must now be the **headset's** address.
+On the robot, the bridge's `--sender-ip` must be the **headset's** address (shown on the setup
+screen as "Headset address"), or be left out so the bridge locks onto the first valid sender.
+
+## Setup screen
+
+A flat panel in the PICO home environment, operated with the controller pointer and the system
+keyboard. Top to bottom:
+
+* **Safety line** (always visible, does not scroll): the app only sends tracking data; the robot
+  moves only if the robot-side bridge is started in publishing mode.
+* **Robot address and port.** Pre-filled with the values used last. The address must be a dotted
+  IPv4 address; the port must be 1..65535 and not 25618, 25619, 15000 or 51000.
+* **Check connection.** Sends the discovery probe to the entered address and reports "Bridge is
+  answering (dry-run)", "… (publishing)" or "No answer from a teleop bridge at this address". It
+  is information only and never blocks starting.
+* **Headset address**: the headset's own IPv4 address, prefix length and interface.
+* **Find robots.** Runs once automatically when the screen opens, and on the button. Each entry
+  shows the address, how it was found ("AgiBot name query (hdu)" and/or "Teleop bridge reply")
+  and, when a bridge answered, model, short id, bridge version, data port and whether the bridge
+  is in dry-run or publishing mode. Tapping an entry fills the address (and the port, if the
+  bridge reported one); it does not start anything. With no result the panel says so and asks:
+  same Wi-Fi? bridge running?
+* **Advanced** (collapsed): send rate (`rate_hz`), passthrough mode (`passthrough`: auto /
+  alpha_blend / fb), keep running when the headset is not worn (`keep_running_unworn`), and the
+  discovery port (`discovery_port`, default 39501).
+* **Start teleop.** Validates the fields, stores them, and starts the immersive view with them.
+  Without a valid address nothing is started, and so nothing is ever sent.
+
+**Getting back to the panel.** The immersive view runs on top of the panel in the same task.
+When it ends (you quit it from the PICO menu, or the runtime ends the session) the panel is
+shown again. If the system only pauses it (home button, system menu), resuming the app returns
+to the immersive view; to change settings, quit the app from the PICO menu and open it again
+from the app library — the icon opens the setup panel. If "Start teleop" is pressed while an
+older immersive instance is still alive with other settings, that instance is shut down
+(sending stops) and a new one is started with the new settings.
+
+### Discovery: behaviour and limits
+
+"Find robots" uses two mechanisms for about 2 seconds and merges the results by address:
+
+1. **LLMNR name query** (RFC 4795) for `hdu`, the default hostname of the AgiBot head computer:
+   a multicast query to 224.0.0.252:5355 on the Wi-Fi interface (sent twice). All answers are
+   collected, several robots may answer. This finds a robot whose bridge is not running. The
+   names are the list `discovery_llmnr_names` in `res/values/config.xml`.
+2. **NTD1 bridge probe** (protocol: `docs/DISCOVERY.md` in `nova_teleop_bridge`): a 16-byte UDP
+   datagram to the subnet broadcast address, to 255.255.255.255, to the address in the address
+   field and to every host that answered the name query, on the discovery port (39501). A bridge
+   replies with model, a 4-character robot id, its data port and its mode.
+
+A Wi-Fi multicast lock is held while a scan runs. Nothing that is found starts teleop or sends
+tracking data; a reply is only shown.
+
+Limits:
+
+* Multicast and broadcast stay within one network segment, and **client isolation** (guest
+  Wi-Fi, many enterprise access points) blocks both. Typing the address still works, and so does
+  the connection check if unicast between clients is allowed.
+* **LLMNR may be disabled** on a network or on a robot image; then only robots with a running
+  bridge are listed.
+* **Every AgiBot head computer answers to `hdu`.** With several robots the list has several
+  entries; when their bridges run, model and id tell them apart, otherwise only the address does.
+* Replies are not authenticated. A wrong entry can only put a wrong address on the screen; the
+  operator chooses, and the bridge's own rules (sender lock, validation, dry-run default) decide
+  what the robot does.
+* The listed address is the one the answer came from. The robot's address changes with DHCP: scan
+  again instead of trusting an old value.
+
+### Look and branding
+
+The product name is the text wordmark "Wandelbots NOVA Teleop"; there is no logo asset. Colours
+are in `app/src/main/res/values/colors.xml` only, copied from `@wandelbots/design-tokens`
+(nova-design-system, Zero Gravity dark theme) under semantic names (`nova_background`,
+`nova_surface`, `nova_primary`, `nova_on_primary`, `nova_text`, `nova_text_muted`, `nova_error`,
+`nova_success`, …). The tokens belong to the design department: do not invent or override values
+locally, re-copy the file's values when the design system changes. Radius and spacing tokens and
+the text sizes are in `dimens.xml` (body text 18–20 sp, buttons 64–72 dp high, for reading in a
+headset), texts in `strings.xml`.
+
+The font is **Inter** (`res/font/inter_variable.ttf`), Copyright the Inter Project Authors,
+licensed under the SIL Open Font License 1.1. The licence text is in
+`licenses/Inter-OFL-1.1.txt` and must stay with the font.
 
 ## Configuration
 
-Precedence: built-in defaults, then the config file, then intent extras. There is no in-headset
-UI. The app reads its settings once at start-up.
+The immersive activity reads its settings once, at start-up. **Precedence, lowest to highest:**
+
+1. built-in defaults;
+2. the **stored settings** written by the setup screen on "Start teleop":
+   `nova_teleop_settings.conf` in the app's internal files directory
+   (`/data/data/com.novateleop.app/files/`). This is the one place both activities read: the
+   setup screen pre-fills its fields from it, the native code parses the same file;
+3. the **adb config file** `/sdcard/Android/data/com.novateleop.app/files/nova_teleop.conf`
+   (optional, as before);
+4. **intent extras**. "Start teleop" passes the values on the panel (`robot_ip`, `robot_port`,
+   `rate_hz`, `passthrough`, `keep_running_unworn`) as extras, and so does `adb shell am start`.
+
+Consequences: what is on the setup panel always wins when teleop is started from the panel
+(the panel says so when an adb config file exists; that file's other keys, e.g. `stale_ms`,
+still apply). Started with adb without extras, the adb config file overrides the stored settings,
+exactly as it overrode the defaults before.
 
 Config file (`key = value`, `#` comments), pushed with adb:
 
@@ -108,6 +252,7 @@ keep_running_unworn = true
 | `pose_time` | `--es pose_time` | `now` | `now`: poses for the current instant; `display`: predicted display time. |
 | `body_require_tracked` | `--ez body_require_tracked` | `false` | Also require `allJointPosesTracked` before sending body joints. |
 | `reference_space` | `--es reference_space` | `auto` | `auto` (LOCAL_FLOOR, else STAGE, else LOCAL), `local_floor`, `stage`, `local`. |
+| `discovery_port` | *(none)* | 39501 | NTD1 discovery port used by the setup screen (1024..65535). Not used by the sender. |
 
 A value that cannot be parsed, an unknown key or a forbidden port is a configuration error: the
 app logs it, shows the red square and does not send.
@@ -194,7 +339,9 @@ packing. Samples containing NaN or infinity are not sent.
 
 **Safety behaviour:**
 
-- No `robot_ip`: nothing is ever sent.
+- No `robot_ip`: nothing is ever sent. The setup screen does not start teleop without a valid one.
+- Discovery (setup screen only) sends name queries and 16-byte probes, never tracking data, and
+  never to ports 25618, 25619, 15000 or 51000. A discovery answer never starts sending.
 - Session stopping, lost or exiting, app closed: sending stops. No "release" datagram is invented.
 - Any failed OpenXR call in the frame loop (frame timing, action sync, pose or input queries),
   session or instance loss: sending stops, the square turns red, and it stays that way until the
@@ -230,6 +377,36 @@ presence worn | session FOCUSED
 ## Not verified on the device
 
 Nothing below could be checked without the headset. Suggested order:
+
+Setup panel and discovery (new):
+
+* **S1. The icon opens the setup panel as a 2D panel.** The manifest keeps the application-level
+  PICO meta-data `pvr.app.type = vr` (needed by the immersive activity; the PICO SDK sources in
+  the reference material only ever set it on `<application>` and say nothing about a 2D launcher
+  activity in such an app), makes `.SetupActivity` the only `LAUNCHER` activity and leaves
+  `.TeleopActivity` with `MAIN` + `org.khronos.openxr.intent.category.IMMERSIVE_HMD`. If the
+  panel comes up black or head-locked, try in this order: (a) move the `pvr.app.type` meta-data
+  from `<application>` into the `.TeleopActivity` element; (b) put the `LAUNCHER` category back
+  on `.TeleopActivity` and open the panel with
+  `adb shell am start -n com.novateleop.app/.SetupActivity`.
+* **S2. "Start teleop" opens the immersive view** (session reaches FOCUSED, passthrough visible)
+  when it is started from a 2D activity of the same app rather than by the launcher.
+* **S3. Returning:** quitting the immersive view shows the panel again; what the home button does
+  (pause or quit); pressing "Start teleop" again with a changed address really uses the new
+  address (log line `config: intent extra robot_ip=…`).
+* **S4. Pointer and keyboard:** fields, buttons, radio buttons and the switch react to the
+  controller pointer (hover highlight included); the system keyboard offers digits and "." for the
+  address; the panel is legible at its default distance and scrolls.
+* **S5. "Headset address"** shows the Wi-Fi address and prefix (ConnectivityManager on PICO OS).
+* **S6. LLMNR on the headset:** the robot (`hdu`) is listed while its bridge is not running.
+  Depends on multicast send on the Wi-Fi interface and the multicast lock.
+* **S7. NTD1 on the headset:** with the bridge running the entry shows model, id, port and mode;
+  broadcast (subnet and 255.255.255.255) leaves the headset; "Check connection" works.
+* **S8. Stored settings:** values survive an app restart; the log of the immersive activity shows
+  `config: read stored settings …/files/nova_teleop_settings.conf`.
+* **S9. Inter font** renders, including the weights set with `fontVariationSettings`.
+
+Immersive view (as before):
 
 1. The app starts as an immersive app and the log shows runtime, extensions and a session reaching
    FOCUSED.

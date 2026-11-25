@@ -2,8 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- UDP to the robot bridge. -->
+    <!-- UDP to the robot bridge, and discovery (LLMNR name query, NTD1 probe). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Discovery: the headset's own address and prefix, and receiving broadcast/multicast
+         answers while a scan runs. No location permission: the SSID is never read. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- The OpenXR permissions and <queries> for the runtime broker are merged in from the
          Khronos loader AAR (org.khronos.openxr:openxr_loader_for_android). -->
 
@@ -12,16 +17,33 @@
 
     <application
         android:allowBackup="false"
-        android:hasCode="false"
+        android:hasCode="true"
         android:label="@string/app_name">
 
-        <!-- PICO: launch as an immersive app; controllers are used; body tracking ("swift") feature. -->
+        <!-- PICO: launch as an immersive app; controllers are used; body tracking ("swift") feature.
+             Unchanged from the version without a setup screen: the immersive activity needs them. -->
         <meta-data android:name="pvr.app.type" android:value="vr" />
         <meta-data android:name="controller" android:value="1" />
         <meta-data android:name="PICO.swift.feature" android:value="1" />
 
+        <!-- Setup panel: ordinary 2D activity and the ONLY launcher entry (one icon). -->
         <activity
-            android:name="android.app.NativeActivity"
+            android:name=".SetupActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode|density|fontScale"
+            android:exported="true"
+            android:theme="@style/NovaTheme"
+            android:windowSoftInputMode="adjustResize|stateHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Immersive OpenXR activity (NativeActivity subclass, all logic in libnova_teleop.so).
+             Started by the setup panel, or directly with adb. It keeps MAIN + IMMERSIVE_HMD so an
+             OpenXR runtime recognises it as immersive, but has no LAUNCHER category. -->
+        <activity
+            android:name=".TeleopActivity"
             android:configChanges="screenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode|density"
             android:exported="true"
             android:launchMode="singleTask"
@@ -32,7 +54,6 @@
             <meta-data android:name="android.app.lib_name" android:value="nova_teleop" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="org.khronos.openxr.intent.category.IMMERSIVE_HMD" />
             </intent-filter>
         </activity>

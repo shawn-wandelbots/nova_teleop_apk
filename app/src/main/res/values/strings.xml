@@ -1,4 +1,75 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Nova Teleop</string>
+    <string name="app_name">Wandelbots NOVA Teleop</string>
+
+    <!-- Header -->
+    <string name="wordmark">Wandelbots NOVA Teleop</string>
+    <string name="safety_line">This app only sends tracking data. The robot moves only if the robot-side bridge is started in publishing mode.</string>
+
+    <!-- Robot address -->
+    <string name="section_robot">Robot</string>
+    <string name="label_address">Robot address (IPv4)</string>
+    <string name="hint_address">192.168.1.20</string>
+    <string name="label_port">Port</string>
+    <string name="error_address_empty">Enter the robot address or pick a robot from the list.</string>
+    <string name="error_address_invalid">Not an IPv4 address. Example: 192.168.1.20</string>
+    <string name="error_port_invalid">Port must be a number from 1 to 65535.</string>
+    <string name="error_port_forbidden">Port %1$d belongs to the robot\'s own teleop system and cannot be used.</string>
+
+    <!-- Connection check -->
+    <string name="button_check">Check connection</string>
+    <string name="check_running">Asking %1$s …</string>
+    <string name="check_ok_dry_run">Bridge is answering (dry-run). The robot will not move.</string>
+    <string name="check_ok_publishing">Bridge is answering (publishing). The robot will follow your movements.</string>
+    <string name="check_ok_unknown">Bridge is answering (mode not reported).</string>
+    <string name="check_port_differs">The bridge receives on port %1$d, not %2$d.</string>
+    <string name="check_none">No answer from a teleop bridge at this address. You can still start; nothing happens on the robot unless a bridge is listening.</string>
+    <string name="check_failed">Could not send the check: %1$s</string>
+
+    <!-- Discovery -->
+    <string name="section_find">Robots on this network</string>
+    <string name="button_find">Find robots</string>
+    <string name="find_running">Searching…</string>
+    <string name="find_count">Found %1$d. Tap an entry to use its address.</string>
+    <string name="find_none_title">Nothing found</string>
+    <string name="find_none_hint">Is the headset on the same Wi-Fi as the robot? Is the teleop bridge running on the robot? Guest networks often block discovery; you can always type the address.</string>
+    <string name="find_no_network">The headset has no local network connection. Connect it to the robot\'s Wi-Fi.</string>
+    <string name="find_failed">Search failed: %1$s</string>
+    <string name="found_via_llmnr">AgiBot name query (%1$s)</string>
+    <string name="found_via_bridge">Teleop bridge reply</string>
+    <string name="found_via_both">%1$s + %2$s</string>
+    <string name="found_other_records">Robot also reports: %1$s</string>
+    <string name="bridge_model">Model %1$s</string>
+    <string name="bridge_id">ID …%1$s</string>
+    <string name="bridge_version">Bridge %1$s</string>
+    <string name="bridge_port">Port %1$d</string>
+    <string name="bridge_detail_separator">  ·  </string>
+    <string name="bridge_mode_dry_run">Dry-run: the robot will not move</string>
+    <string name="bridge_mode_publishing">Publishing: the robot follows the stream</string>
+    <string name="bridge_mode_unknown">Mode not reported</string>
+    <string name="bridge_sender_locked">A sender address is already locked in on the bridge.</string>
+    <string name="bridge_not_running">No teleop bridge answered at this address.</string>
+
+    <!-- Headset network -->
+    <string name="headset_network">Headset address: %1$s/%2$d (%3$s)</string>
+    <string name="headset_no_network">Headset address: no local network</string>
+
+    <!-- Advanced -->
+    <string name="advanced_show">Advanced ▸</string>
+    <string name="advanced_hide">Advanced ▾</string>
+    <string name="label_rate">Send rate (datagrams per second)</string>
+    <string name="error_rate_invalid">Send rate must be a whole number from %1$d to %2$d.</string>
+    <string name="label_passthrough">Passthrough mode</string>
+    <string name="passthrough_auto">auto</string>
+    <string name="passthrough_alpha_blend">alpha_blend</string>
+    <string name="passthrough_fb">fb</string>
+    <string name="label_keep_running">Keep running when the headset is not worn</string>
+    <string name="label_discovery_port">Discovery port</string>
+    <string name="error_discovery_port_invalid">Discovery port must be 1024 to 65535 and not one of the robot\'s own teleop ports.</string>
+    <string name="notice_adb_conf">An adb config file (nova_teleop.conf) is present. Values on this screen take precedence when you start here; its other keys still apply.</string>
+
+    <!-- Start -->
+    <string name="button_start">Start teleop</string>
+    <string name="start_save_failed">Could not store the settings: %1$s</string>
+    <string name="start_failed">Could not start the immersive view: %1$s</string>
 </resources>

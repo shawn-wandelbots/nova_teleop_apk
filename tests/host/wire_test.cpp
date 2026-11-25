@@ -11,7 +11,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -173,6 +175,30 @@ static void test_wire(const std::string& out_dir) {
     std::fclose(json);
 }
 
+// The settings file written by the Java setup screen (TeleopSettings.java, produced by the Java
+// host test that runs first) must be read by the native parser without a single complaint.
+static void test_settings_file_from_java(const std::string& out_dir) {
+    std::ifstream in(out_dir + "/settings_from_java.conf");
+    CHECK(static_cast<bool>(in));
+    std::stringstream ss;
+    ss << in.rdbuf();
+    Config c;
+    std::vector<std::string> errors;
+    config_parse_text(c, ss.str(), &errors);
+    for (const auto& e : errors) std::printf("settings_from_java.conf: %s\n", e.c_str());
+    CHECK(errors.empty());
+    std::string e;
+    CHECK(config_validate(c, &e));
+    CHECK(c.robot_ip == "192.168.1.20" && c.robot_port == 39510 && c.rate_hz == 90.0);
+    CHECK(c.passthrough == "fb" && !c.keep_running_unworn && c.discovery_port == 39511);
+    for (const char* bad : {"discovery_port = 25618", "discovery_port = 80", "discovery_port = x"}) {
+        Config d;
+        std::vector<std::string> es;
+        config_parse_text(d, bad, &es);
+        CHECK(es.size() == 1 && d.discovery_port == 39501);
+    }
+}
+
 static void test_config() {
     Config c;
     std::vector<std::string> errs;
@@ -304,6 +330,7 @@ int main(int argc, char** argv) {
     std::string out_dir = argc > 1 ? argv[1] : ".";
     test_wire(out_dir);
     test_config();
+    test_settings_file_from_java(out_dir);
     test_sender();
     if (g_failures) {
         std::fprintf(stderr, "%d C++ check(s) FAILED\n", g_failures);

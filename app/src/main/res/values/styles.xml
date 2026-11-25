@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Setup screen theme and widget styles. No literal colours or sizes here: everything refers
+     to colors.xml / dimens.xml. Font: Inter (res/font/inter_variable.ttf, SIL OFL 1.1). -->
+<resources>
+    <style name="NovaTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/nova_background</item>
+        <item name="android:colorBackground">@color/nova_background</item>
+        <item name="android:colorPrimary">@color/nova_primary</item>
+        <item name="android:colorPrimaryDark">@color/nova_background</item>
+        <item name="android:colorAccent">@color/nova_primary</item>
+        <item name="android:colorControlActivated">@color/nova_primary</item>
+        <item name="android:colorControlNormal">@color/nova_text_muted</item>
+        <item name="android:textColorPrimary">@color/nova_text</item>
+        <item name="android:textColorSecondary">@color/nova_text_muted</item>
+        <item name="android:textColorHint">@color/nova_text_disabled</item>
+        <item name="android:statusBarColor">@color/nova_background</item>
+        <item name="android:navigationBarColor">@color/nova_background</item>
+        <item name="android:fontFamily">@font/inter_variable</item>
+    </style>
+
+    <style name="NovaText">
+        <item name="android:fontFamily">@font/inter_variable</item>
+        <item name="android:textColor">@color/nova_text</item>
+        <item name="android:textSize">@dimen/nova_text_body</item>
+    </style>
+
+    <style name="NovaText.Wordmark">
+        <item name="android:textSize">@dimen/nova_text_wordmark</item>
+        <item name="android:fontVariationSettings">\'wght\' 650</item>
+    </style>
+
+    <style name="NovaText.Title">
+        <item name="android:textSize">@dimen/nova_text_title</item>
+        <item name="android:fontVariationSettings">\'wght\' 600</item>
+    </style>
+
+    <style name="NovaText.Label">
+        <item name="android:textSize">@dimen/nova_text_small</item>
+        <item name="android:textColor">@color/nova_text_muted</item>
+    </style>
+
+    <style name="NovaText.Muted">
+        <item name="android:textSize">@dimen/nova_text_small</item>
+        <item name="android:textColor">@color/nova_text_muted</item>
+    </style>
+
+    <style name="NovaText.Error">
+        <item name="android:textSize">@dimen/nova_text_small</item>
+        <item name="android:textColor">@color/nova_error</item>
+    </style>
+
+    <style name="NovaText.Safety">
+        <item name="android:textSize">@dimen/nova_text_small</item>
+        <item name="android:textColor">@color/nova_text</item>
+    </style>
+
+    <style name="NovaText.Address">
+        <item name="android:textSize">@dimen/nova_text_address</item>
+        <item name="android:fontVariationSettings">\'wght\' 600</item>
+    </style>
+
+    <style name="NovaCard">
+        <item name="android:background">@drawable/nova_card</item>
+        <item name="android:padding">@dimen/nova_space_24</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+
+    <style name="NovaInput" parent="NovaText">
+        <item name="android:background">@drawable/nova_input</item>
+        <item name="android:minHeight">@dimen/nova_input_height</item>
+        <item name="android:paddingStart">@dimen/nova_space_16</item>
+        <item name="android:paddingEnd">@dimen/nova_space_16</item>
+        <item name="android:textSize">@dimen/nova_text_title</item>
+        <item name="android:textColorHint">@color/nova_text_disabled</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:imeOptions">actionDone|flagNoExtractUi</item>
+    </style>
+
+    <style name="NovaButton" parent="NovaText">
+        <item name="android:minHeight">@dimen/nova_button_height</item>
+        <item name="android:paddingStart">@dimen/nova_space_24</item>
+        <item name="android:paddingEnd">@dimen/nova_space_24</item>
+        <item name="android:textSize">@dimen/nova_text_button</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:gravity">center</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:fontVariationSettings">\'wght\' 600</item>
+    </style>
+
+    <style name="NovaButton.Primary">
+        <item name="android:background">@drawable/nova_button_primary</item>
+        <item name="android:textColor">@color/nova_button_primary_text</item>
+    </style>
+
+    <style name="NovaButton.Primary.Large">
+        <item name="android:minHeight">@dimen/nova_button_height_large</item>
+    </style>
+
+    <style name="NovaButton.Secondary">
+        <item name="android:background">@drawable/nova_button_secondary</item>
+        <item name="android:textColor">@color/nova_button_secondary_text</item>
+    </style>
+
+    <style name="NovaChoice" parent="NovaText">
+        <item name="android:minHeight">@dimen/nova_button_height</item>
+        <item name="android:paddingStart">@dimen/nova_space_8</item>
+        <item name="android:paddingEnd">@dimen/nova_space_24</item>
+        <item name="android:buttonTint">@color/nova_primary</item>
+    </style>
+</resources>

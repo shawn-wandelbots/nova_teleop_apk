@@ -221,12 +221,30 @@ void App::fatal(const char* what, XrResult r) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Configuration: defaults < <external files dir>/nova_teleop.conf < intent extras
+// Configuration, lowest to highest precedence:
+//   built-in defaults
+//   < <internal files dir>/nova_teleop_settings.conf   (written by the setup screen, TeleopSettings.java)
+//   < <external files dir>/nova_teleop.conf            (pushed with adb)
+//   < intent extras                                    (setup screen "Start teleop", or adb am start)
 // ---------------------------------------------------------------------------------------------
 void App::load_config() {
+    std::vector<std::string> errors;
+    if (app_->activity->internalDataPath) {
+        const std::string stored = std::string(app_->activity->internalDataPath) + "/nova_teleop_settings.conf";
+        std::ifstream in(stored);
+        if (in) {
+            std::stringstream ss;
+            ss << in.rdbuf();
+            std::vector<std::string> stored_errors;
+            config_parse_text(cfg_, ss.str(), &stored_errors);
+            for (const auto& e : stored_errors) errors.push_back("stored settings: " + e);
+            LOGI("config: read stored settings %s", stored.c_str());
+        } else {
+            LOGI("config: no stored settings at %s", stored.c_str());
+        }
+    }
     std::string dir = external_files_dir(app_);
     std::string file = dir.empty() ? "" : dir + "/nova_teleop.conf";
-    std::vector<std::string> errors;
     if (!file.empty()) {
         std::ifstream in(file);
         if (in) {
@@ -235,7 +253,7 @@ void App::load_config() {
             config_parse_text(cfg_, ss.str(), &errors);
             LOGI("config: read %s", file.c_str());
         } else {
-            LOGI("config: no file at %s (using defaults + intent extras)", file.c_str());
+            LOGI("config: no adb config file at %s", file.c_str());
         }
     } else {
         LOGW("config: external files dir unavailable");
@@ -719,7 +737,7 @@ void App::start_sender() {
         return;
     }
     if (cfg_.robot_ip.empty()) {
-        LOGW("target: robot_ip is not configured -> NOT sending (set it in nova_teleop.conf or with --es robot_ip)");
+        LOGW("target: robot_ip is not configured -> NOT sending (start from the setup screen, or set it in nova_teleop.conf or with --es robot_ip)");
         return;
     }
     std::string err;

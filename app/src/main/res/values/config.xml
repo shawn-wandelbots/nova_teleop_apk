@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Discovery settings that are not user-editable on the setup screen. -->
+<resources>
+    <!-- Host names asked with LLMNR by "Find robots". "hdu" is the default hostname of the
+         AgiBot head computer. Single labels only (letters, digits, '-', '_'). -->
+    <string-array name="discovery_llmnr_names" translatable="false">
+        <item>hdu</item>
+    </string-array>
+    <!-- How long one scan listens for answers, and after how long queries are repeated once. -->
+    <integer name="discovery_scan_ms">2000</integer>
+    <integer name="discovery_resend_ms">700</integer>
+    <!-- How long the connection check waits for a bridge to answer. -->
+    <integer name="discovery_check_ms">1500</integer>
+</resources>

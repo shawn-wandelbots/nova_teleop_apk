@@ -115,6 +115,12 @@ bool config_set(Config& c, const std::string& key, const std::string& raw, std::
         if (value != "auto" && value != "local_floor" && value != "stage" && value != "local")
             return fail(err, "reference_space must be auto|local_floor|stage|local: " + value);
         c.reference_space = value;
+    } else if (key == "discovery_port") {
+        // Stored by the setup screen in the shared settings file; the native side only validates it.
+        long v;
+        if (!parse_int(value, &v) || v < 1024 || v > 65535 || ntb::port_forbidden(static_cast<int>(v)))
+            return fail(err, "discovery_port must be 1024..65535 and not a robot teleop port: " + value);
+        c.discovery_port = static_cast<int>(v);
     } else {
         return fail(err, "unknown key: " + key);
     }

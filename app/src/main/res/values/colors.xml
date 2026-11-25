@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Values copied from @wandelbots/design-tokens (nova-design-system), Zero Gravity dark theme.
+  Tokens are owned by the design department: do not invent or locally override; re-copy when the
+  design system changes.
+
+  The design tokens are written CSS-style (#rrggbbaa); Android colours are #aarrggbb, so the
+  alpha byte has been moved to the front. The token name is given next to each value.
+  This is the only file that holds colour values: layouts, styles and drawables refer to these
+  names only.
+-->
+<resources>
+    <!-- Backgrounds -->
+    <color name="nova_background">#141623</color>            <!-- BackgroundPaperElevation1: first interface layer -->
+    <color name="nova_background_deep">#020617</color>       <!-- BackgroundDefault: use very rarely -->
+    <color name="nova_surface">#171927</color>               <!-- BackgroundPaperElevation2: cards, dialogs, list rows -->
+
+    <!-- Brand / primary action -->
+    <color name="nova_primary">#8E56FC</color>               <!-- PrimaryMain -->
+    <color name="nova_primary_pressed">#883AFF</color>       <!-- PrimaryDark -->
+    <color name="nova_primary_light">#9D83F6</color>         <!-- PrimaryLight -->
+    <color name="nova_on_primary">#DEFFFFFF</color>          <!-- PrimaryContrast  (#ffffffde) -->
+
+    <!-- Text -->
+    <color name="nova_text">#FFFFFF</color>                  <!-- TextPrimary -->
+    <color name="nova_text_muted">#B2FFFFFF</color>          <!-- TextSecondary    (#ffffffb2) -->
+    <color name="nova_text_disabled">#61FFFFFF</color>       <!--                  (#ffffff61) -->
+
+    <!-- Lines, inputs, disabled and subtle fills -->
+    <color name="nova_divider">#1FFFFFFF</color>             <!-- (#ffffff1f) -->
+    <color name="nova_input_border">#3BFFFFFF</color>        <!-- (#ffffff3b) -->
+    <color name="nova_disabled_background">#1FFFFFFF</color> <!-- (#ffffff1f) -->
+    <color name="nova_disabled_foreground">#47FFFFFF</color> <!-- (#ffffff47) -->
+    <color name="nova_secondary_tonal">#1AFFFFFF</color>     <!-- subtle secondary button fill (#ffffff1a) -->
+
+    <!-- Status -->
+    <color name="nova_error">#EF5350</color>
+    <color name="nova_on_error">#FFFFFF</color>
+    <color name="nova_success">#26A69A</color>
+    <color name="nova_warning">#FFAB40</color>
+    <color name="nova_info">#536DFE</color>
+    <color name="nova_tertiary">#64FFDA</color>              <!-- mint accent, use sparingly -->
+</resources>
