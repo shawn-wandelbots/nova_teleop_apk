@@ -187,6 +187,11 @@ class App {
     uint64_t body_last_attempt_ns_ = 0;
     XrResult body_last_create_result_ = XR_SUCCESS;
     XrResult body_last_locate_result_ = XR_SUCCESS;
+    // Frozen-body watch: the runtime sometimes keeps returning one old pose (seen after the
+    // headset slept). A living body never repeats bit-identical joints for a whole second.
+    XrPosef body_prev_[XR_BODY_JOINT_COUNT_BD] = {};
+    uint32_t body_same_count_ = 0;
+    uint32_t body_restarts_ = 0;
     PFN_xrCreateBodyTrackerBD xrCreateBodyTrackerBD_ = nullptr;
     PFN_xrDestroyBodyTrackerBD xrDestroyBodyTrackerBD_ = nullptr;
     PFN_xrLocateBodyJointsBD xrLocateBodyJointsBD_ = nullptr;
@@ -922,6 +927,23 @@ bool App::sample_body(XrTime t, ntb::Frame* f) {
     // NTB1 has no per-joint validity: one invalid joint means no body block at all for this sample.
     if (invalid > 0) return false;
     if (cfg_.body_require_tracked && !locs.allJointPosesTracked) return false;
+    XrPosef now_pose[XR_BODY_JOINT_COUNT_BD];
+    for (int i = 0; i < XR_BODY_JOINT_COUNT_BD; ++i) now_pose[i] = joints[i].pose;
+    if (memcmp(now_pose, body_prev_, sizeof(now_pose)) == 0) {
+        if (++body_same_count_ >= 90) {  // about one second without any change
+            body_same_count_ = 0;
+            ++body_restarts_;
+            LOGW("body tracking is frozen (same pose for 1 s): restarting the body tracker (restart #%u)",
+                 body_restarts_);
+            if (xrDestroyBodyTrackerBD_) xrDestroyBodyTrackerBD_(body_tracker_);
+            body_tracker_ = XR_NULL_HANDLE;
+            body_last_attempt_ns_ = mono_ns();  // try_create_body_tracker() makes a new one in 2 s
+            return false;                       // meanwhile frames go out without body data
+        }
+    } else {
+        memcpy(body_prev_, now_pose, sizeof(now_pose));
+        body_same_count_ = 0;
+    }
     // XrBodyJointBD index == NTB1 / XRoboToolkit joint index (0 pelvis ... 23 right hand).
     for (int i = 0; i < ntb::kBodyJoints; ++i) to_pose(joints[i].pose, &f->body[i]);
     return true;
