@@ -1,7 +1,9 @@
 package com.novateleop.app;
 
 import android.app.NativeActivity;
+import android.content.Context;
 import android.content.Intent;
+import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.util.Log;
 
@@ -19,6 +21,28 @@ public class TeleopActivity extends NativeActivity {
             "stale_ms", "pose_time", "body_require_tracked", "reference_space"};
 
     private Intent relaunch;
+    private WifiManager.WifiLock wifiLock;
+
+    /**
+     * Hold a low-latency Wi-Fi lock for as long as the immersive activity exists. Without it the
+     * system runs a connectivity scan roughly every minute; each scan takes the radio off the
+     * channel for 300-400 ms at a time over about 9 s, which trips the 100 ms watchdog of the
+     * robot bridge. The lock also switches Wi-Fi power save off. It only takes effect while the
+     * activity is in the foreground with the screen on.
+     */
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "nova_teleop:stream");
+            wifiLock.setReferenceCounted(false);
+            wifiLock.acquire();
+            Log.i(TAG, "wifi: low-latency lock acquired");
+        } catch (RuntimeException e) {
+            Log.w(TAG, "wifi: could not acquire the low-latency lock: " + e);
+        }
+    }
 
     @Override
     protected void onNewIntent(Intent intent) {
@@ -32,6 +56,14 @@ public class TeleopActivity extends NativeActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();      // returns after the native thread has shut down (sending stopped)
+        if (wifiLock != null) {
+            try {
+                if (wifiLock.isHeld()) wifiLock.release();
+            } catch (RuntimeException e) {
+                Log.w(TAG, "wifi: could not release the low-latency lock: " + e);
+            }
+            wifiLock = null;
+        }
         if (relaunch != null && isFinishing()) {
             Intent i = relaunch;
             relaunch = null;

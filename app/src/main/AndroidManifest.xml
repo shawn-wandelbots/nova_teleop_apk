@@ -8,6 +8,7 @@
          answers while a scan runs. No location permission: the SSID is never read. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- The OpenXR permissions and <queries> for the runtime broker are merged in from the
          Khronos loader AAR (org.khronos.openxr:openxr_loader_for_android). -->
