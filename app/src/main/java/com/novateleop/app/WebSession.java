@@ -45,21 +45,30 @@ final class WebSession {
             public void run() {
                 DatagramSocket socket = null;
                 try {
-                    socket = new DatagramSocket();
-                    if (hook != null) hook.configure(socket);
                     InetAddress addr = InetAddress.getByName(ip);
                     byte[] hello = WebSessionCodec.pack(WebSessionCodec.HELLO, session, w);
                     while (running) {
                         try {
+                            if (socket == null) {
+                                socket = new DatagramSocket();
+                                if (hook != null) hook.configure(socket);
+                            }
                             socket.send(new DatagramPacket(hello, hello.length, addr, WebSessionCodec.DEFAULT_PORT));
                         } catch (java.io.IOException e) {
-                            // Wi-Fi hiccup: try again next second
+                            // After sleep or a Wi-Fi reconnect the old socket is dead for good:
+                            // drop it and open a new one next second.
+                            if (socket != null) socket.close();
+                            socket = null;
                         }
                         try {
                             Thread.sleep(1000);
                         } catch (InterruptedException e) {
                             break;
                         }
+                    }
+                    if (socket == null) {
+                        socket = new DatagramSocket();
+                        if (hook != null) hook.configure(socket);
                     }
                     byte[] bye = WebSessionCodec.pack(WebSessionCodec.BYE, session, w);
                     for (int i = 0; i < 3; i++) {

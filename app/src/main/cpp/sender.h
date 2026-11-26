@@ -1,6 +1,7 @@
 // UDP sender thread: fixed rate, always the newest tracking sample, silent when it has none.
 // POSIX sockets + pthreads only (no Android / OpenXR), so it is host-testable.
 #pragma once
+#include <netinet/in.h>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
@@ -34,13 +35,19 @@ class Sender {
     uint64_t stale_ticks() const { return stale_ticks_.load(); }  // ticks skipped: no fresh sample
     uint64_t nan_ticks() const { return nan_ticks_.load(); }      // ticks skipped: non-finite values
     uint64_t send_errors() const { return send_errors_.load(); }
+    uint64_t reopens() const { return reopens_.load(); }           // socket re-created after send failures
     uint64_t last_send_mono_ns() const { return last_send_mono_ns_.load(); }
     bool last_sent_had_body() const { return last_had_body_.load(); }
 
    private:
     void run();
+    // (Re)opens the UDP socket to dst_. After the headset sleeps or Wi-Fi reconnects, Android
+    // kills the old socket and every send on it fails for good: a fresh socket is the only cure.
+    bool open_socket(std::string* err);
 
     int fd_ = -1;
+    sockaddr_in dst_{};
+    std::atomic<uint64_t> reopens_{0};
     uint32_t session_ = 0;
     uint64_t period_ns_ = 10000000;
     uint64_t stale_ns_ = 100000000;

@@ -38,21 +38,12 @@ bool Sender::start(const std::string& ip, int port, double rate_hz, double stale
     if (port < 1 || port > 65535 || ntb::port_forbidden(port)) return fail("port not allowed");
     if (!(rate_hz >= 1.0 && rate_hz <= 500.0)) return fail("rate out of range");
 
-    sockaddr_in dst{};
-    dst.sin_family = AF_INET;
-    dst.sin_port = htons(static_cast<uint16_t>(port));
-    if (inet_pton(AF_INET, ip.c_str(), &dst.sin_addr) != 1) return fail("inet_pton failed");
-
-    fd_ = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-    if (fd_ < 0) return fail(std::string("socket: ") + strerror(errno));
-    // connect() on UDP only fixes the destination; it sends nothing.
-    if (connect(fd_, reinterpret_cast<sockaddr*>(&dst), sizeof(dst)) != 0) {
-        std::string m = std::string("connect: ") + strerror(errno);
-        close(fd_);
-        fd_ = -1;
-        return fail(m);
-    }
-    fcntl(fd_, F_SETFL, fcntl(fd_, F_GETFL, 0) | O_NONBLOCK);  // a full socket buffer must not stall the tick
+    dst_ = sockaddr_in{};
+    dst_.sin_family = AF_INET;
+    dst_.sin_port = htons(static_cast<uint16_t>(port));
+    if (inet_pton(AF_INET, ip.c_str(), &dst_.sin_addr) != 1) return fail("inet_pton failed");
+    std::string open_err;
+    if (!open_socket(&open_err)) return fail(open_err);
 
     // Random per sender start, as WIRE_FORMAT.md requires.
     session_ = 0;
@@ -66,6 +57,27 @@ bool Sender::start(const std::string& ip, int port, double rate_hz, double stale
     stale_ns_ = static_cast<uint64_t>(stale_ms * 1e6);
     run_.store(true);
     thread_ = std::thread([this] { run(); });
+    return true;
+}
+
+bool Sender::open_socket(std::string* err) {
+    if (fd_ >= 0) {
+        close(fd_);
+        fd_ = -1;
+    }
+    int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        if (err) *err = std::string("socket: ") + strerror(errno);
+        return false;
+    }
+    // connect() on UDP only fixes the destination; it sends nothing.
+    if (connect(fd, reinterpret_cast<sockaddr*>(&dst_), sizeof(dst_)) != 0) {
+        if (err) *err = std::string("connect: ") + strerror(errno);
+        close(fd);
+        return false;
+    }
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);  // a full socket buffer must not stall the tick
+    fd_ = fd;
     return true;
 }
 
@@ -90,6 +102,7 @@ void Sender::run() {
     uint32_t seq = 0;
     uint64_t last_sent_sample = 0;
     int logged_errors = 0;
+    uint64_t last_reopen_ns = 0;
     uint64_t next = mono_ns();
     while (run_.load()) {
         next += period_ns_;
@@ -127,8 +140,9 @@ void Sender::run() {
         f.t_send_ns = wall_ns();
         size_t n = ntb::pack(f, buf, sizeof(buf));
         if (n == 0) continue;
-        ssize_t r = send(fd_, buf, n, 0);
+        ssize_t r = fd_ >= 0 ? send(fd_, buf, n, 0) : -1;
         if (r == static_cast<ssize_t>(n)) {
+            logged_errors = 0;
             sent_++;
             if (sample_t == last_sent_sample) repeats_++;
             last_sent_sample = sample_t;
@@ -136,9 +150,22 @@ void Sender::run() {
             last_send_mono_ns_.store(now);
         } else {
             send_errors_++;
+            const int e = errno;
             if (logged_errors < 5) {
                 ++logged_errors;
-                LOGW("send failed: %s", strerror(errno));
+                LOGW("send failed: %s", strerror(e));
+            }
+            // A full buffer clears by itself. Anything else (network gone after sleep, socket
+            // destroyed by the system) needs a new socket: try at most twice a second.
+            if (e != EAGAIN && e != EWOULDBLOCK && e != ENOBUFS && now - last_reopen_ns > 500000000ull) {
+                last_reopen_ns = now;
+                std::string err;
+                if (open_socket(&err)) {
+                    reopens_++;
+                    LOGI("send socket re-opened after failure (%s)", strerror(e));
+                } else if (logged_errors < 5) {
+                    LOGW("could not re-open the send socket: %s", err.c_str());
+                }
             }
         }
     }
