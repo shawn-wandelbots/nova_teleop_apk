@@ -56,6 +56,22 @@ public class TeleopActivity extends NativeActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();      // returns after the native thread has shut down (sending stopped)
+        if (isFinishing() && relaunch == null) {
+            // The operator closed the connection: say goodbye so the robot closes its web page.
+            // Off the main thread (network), and stop() waits only half a second.
+            Thread t = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    WebSession.get().stop();
+                }
+            }, "nova-web-session-stop");
+            t.start();
+            try {
+                t.join(700);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         if (wifiLock != null) {
             try {
                 if (wifiLock.isHeld()) wifiLock.release();

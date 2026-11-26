@@ -24,8 +24,9 @@ fi
 javabin="${JAVA_HOME:+$JAVA_HOME/bin/}"
 # The pure-Java discovery package must compile without the Android SDK on the class path.
 "${javabin}javac" -Xlint:all -Xlint:-options -Werror --release 8 -d "$out/classes" \
-    "$jsrc"/*.java "$here/java/DiscoveryHostTest.java"
+    "$jsrc"/*.java "$here/java/DiscoveryHostTest.java" "$here/java/SessionHostTest.java"
 "${javabin}java" -cp "$out/classes" DiscoveryHostTest "$out" "$bridge"
+"${javabin}java" -cp "$out/classes" SessionHostTest
 
 g++ -std=c++17 -O1 -Wall -Wextra -Werror -pthread -I"$src" \
     "$here/wire_test.cpp" "$src/wire.cpp" "$src/config.cpp" "$src/sender.cpp" -o "$out/wire_test"

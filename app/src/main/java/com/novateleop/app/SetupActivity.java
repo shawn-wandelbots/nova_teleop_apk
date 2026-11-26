@@ -1,6 +1,8 @@
 package com.novateleop.app;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.content.Context;
 import android.content.Intent;
 import android.net.wifi.WifiManager;
@@ -25,6 +27,7 @@ import com.novateleop.discovery.DiscoveryScanner;
 import com.novateleop.discovery.NetUtil;
 import com.novateleop.discovery.RobotEntry;
 import com.novateleop.discovery.TeleopSettings;
+import com.novateleop.discovery.WebSessionCodec;
 
 import java.io.File;
 import java.io.IOException;
@@ -559,6 +562,57 @@ public class SetupActivity extends Activity {
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null && getCurrentFocus() != null) imm.hideSoftInputFromWindow(getCurrentFocus().getWindowToken(), 0);
 
+        // Tell the robot we are connecting: it opens its control web page, which is unlocked
+        // with the word shown here. The immersive view only starts once the operator confirms.
+        final TeleopSettings settings = s;
+        String word = WebSession.get().start(s.robotIp, WifiNet.find(this));
+        if (word == null) {
+            launchTeleop(settings);
+            return;
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(24 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad / 2, pad, 0);
+        TextView big = new TextView(this);
+        big.setText(word);
+        big.setTextSize(56);
+        big.setLetterSpacing(0.3f);
+        big.setTypeface(big.getTypeface(), android.graphics.Typeface.BOLD);
+        big.setTextColor(getColor(R.color.nova_text));
+        big.setGravity(android.view.Gravity.CENTER);
+        TextView hint = new TextView(this);
+        hint.setText(getString(R.string.unlock_hint, s.robotIp, WebSessionCodec.WEB_PORT));
+        hint.setTextSize(16);
+        hint.setTextColor(getColor(R.color.nova_text_muted));
+        hint.setPadding(0, pad / 2, 0, 0);
+        box.addView(big);
+        box.addView(hint);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.unlock_title)
+                .setView(box)
+                .setCancelable(false)
+                .setPositiveButton(R.string.button_start, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        launchTeleop(settings);
+                    }
+                })
+                .setNegativeButton(R.string.unlock_disconnect, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        submit(new Runnable() {
+                            @Override
+                            public void run() {
+                                WebSession.get().stop();    // goodbye: the robot closes its web page
+                            }
+                        });
+                    }
+                })
+                .show();
+    }
+
+    private void launchTeleop(TeleopSettings s) {
         // The values on this screen go along as intent extras, the highest-precedence source,
         // so what the operator sees here is what the immersive activity uses.
         Intent i = new Intent(this, TeleopActivity.class);

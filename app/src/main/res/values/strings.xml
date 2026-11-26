@@ -71,5 +71,8 @@
     <!-- Start -->
     <string name="button_start">Start teleop</string>
     <string name="start_save_failed">Could not store the settings: %1$s</string>
+    <string name="unlock_title">Web page unlock word</string>
+    <string name="unlock_hint">On a laptop or phone open http://%1$s:%2$d and type this word. The page closes when you leave teleop here, or after 15 minutes without use.</string>
+    <string name="unlock_disconnect">Disconnect</string>
     <string name="start_failed">Could not start the immersive view: %1$s</string>
 </resources>
