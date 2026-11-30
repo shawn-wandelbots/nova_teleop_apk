@@ -75,3 +75,13 @@ std::string external_files_dir(android_app* app) {
     if (app->activity->externalDataPath) return app->activity->externalDataPath;
     return "";
 }
+
+bool call_activity_void(android_app* app, const char* name) {
+    JNIEnv* env = nullptr;
+    if (!app || app->activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK || !env) return false;
+    jclass cls = env->GetObjectClass(app->activity->clazz);
+    jmethodID m = cls ? env->GetMethodID(cls, name, "()V") : nullptr;
+    if (clear_exception(env) || !m) return false;
+    env->CallVoidMethod(app->activity->clazz, m);
+    return !clear_exception(env);
+}

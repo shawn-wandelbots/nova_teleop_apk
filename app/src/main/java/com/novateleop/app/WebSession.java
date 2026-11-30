@@ -22,6 +22,9 @@ final class WebSession {
     private volatile boolean running;
     private String word;
     private String robotIp;
+    private int session;
+    private int commandCounter;
+    private DiscoveryScanner.SocketHook hook;
 
     static WebSession get() {
         return INSTANCE;
@@ -32,13 +35,16 @@ final class WebSession {
     }
 
     /** Starts a new session with a new word (ending any earlier one). Returns the word. */
-    synchronized String start(final String ip, final DiscoveryScanner.SocketHook hook) {
+    synchronized String start(final String ip, final DiscoveryScanner.SocketHook hook, final int headMode) {
         stop();
         if (!NetUtil.isIpv4Literal(ip)) return null;
         final String w = WebSessionCodec.randomWord(random);
         final int session = random.nextInt();
         word = w;
         robotIp = ip;
+        this.session = session;
+        this.hook = hook;
+        commandCounter = random.nextInt(256);
         running = true;
         thread = new Thread(new Runnable() {
             @Override
@@ -46,7 +52,7 @@ final class WebSession {
                 DatagramSocket socket = null;
                 try {
                     InetAddress addr = InetAddress.getByName(ip);
-                    byte[] hello = WebSessionCodec.pack(WebSessionCodec.HELLO, session, w);
+                    byte[] hello = WebSessionCodec.pack(WebSessionCodec.HELLO, session, w, headMode);
                     while (running) {
                         try {
                             if (socket == null) {
@@ -86,6 +92,41 @@ final class WebSession {
         thread.start();
         Log.i(TAG, "web session: started");
         return w;
+    }
+
+    /**
+     * Asks the robot to move back to its start position. Sent five times over about 0.4 s
+     * because UDP may lose one; the robot acts once. Does nothing without a session.
+     */
+    synchronized boolean returnToStart() {
+        if (thread == null || word == null || robotIp == null) return false;
+        commandCounter = (commandCounter + 1) & 0xff;
+        final byte[] cmd = WebSessionCodec.command(session, word, WebSessionCodec.CMD_RETURN_TO_START, commandCounter);
+        final String ip = robotIp;
+        final DiscoveryScanner.SocketHook h = hook;
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                DatagramSocket socket = null;
+                try {
+                    socket = new DatagramSocket();
+                    if (h != null) h.configure(socket);
+                    InetAddress addr = InetAddress.getByName(ip);
+                    for (int i = 0; i < 5; i++) {
+                        socket.send(new DatagramPacket(cmd, cmd.length, addr, WebSessionCodec.DEFAULT_PORT));
+                        Thread.sleep(100);
+                    }
+                    Log.i(TAG, "web session: return-to-start sent");
+                } catch (Exception e) {
+                    Log.w(TAG, "web session: return-to-start not sent: " + e);
+                } finally {
+                    if (socket != null) socket.close();
+                }
+            }
+        }, "nova-web-command");
+        t.setDaemon(true);
+        t.start();
+        return true;
     }
 
     /** Says goodbye (the robot closes its web page). Waits briefly so the goodbye gets out. */

@@ -59,6 +59,11 @@
     <string name="advanced_hide">Advanced ▾</string>
     <string name="label_rate">Send rate (datagrams per second)</string>
     <string name="error_rate_invalid">Send rate must be a whole number from %1$d to %2$d.</string>
+    <string name="label_head">Robot head</string>
+    <string name="head_operator">Follows my head</string>
+    <string name="head_hands">Follows the hands</string>
+    <string name="head_locked">Locked, looking straight ahead</string>
+    <string name="return_hint">While teleoperating: hold the menu button on the left controller for one second to send the robot back to its start position.</string>
     <string name="label_passthrough">Passthrough mode</string>
     <string name="passthrough_auto">auto</string>
     <string name="passthrough_alpha_blend">alpha_blend</string>

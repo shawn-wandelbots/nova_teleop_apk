@@ -44,6 +44,16 @@ public class TeleopActivity extends NativeActivity {
         }
     }
 
+    /**
+     * Called by the native code when the operator holds the left controller's menu button:
+     * asks the robot to move back to its start position.
+     */
+    @SuppressWarnings("unused")
+    public void onReturnToStart() {
+        boolean sent = WebSession.get().returnToStart();
+        Log.i(TAG, "return to start requested by the operator: " + (sent ? "sent" : "no robot session"));
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);

@@ -36,6 +36,20 @@ public final class SessionHostTest {
             }
             check(threw, "pack accepted " + bad);
         }
+        byte[] hello = WebSessionCodec.pack(WebSessionCodec.HELLO, 7, "LAMP", WebSessionCodec.HEAD_LOCKED);
+        check(hello[5] == 1 && hello[6] == 3 && hello[7] == 0, "hello carries the head mode");
+        byte[] cmd = WebSessionCodec.command(7, "LAMP", WebSessionCodec.CMD_RETURN_TO_START, 0x1fe);
+        check(cmd[5] == 3 && (cmd[6] & 0xff) == 0xfe && cmd[7] == 1, "command carries code and counter");
+        check(WebSessionCodec.pack(WebSessionCodec.HELLO, 7, "LAMP")[6] == 0, "old hello has no head mode");
+        for (int[] bad : new int[][] {{WebSessionCodec.BYE, 1}, {WebSessionCodec.HELLO, 4}, {WebSessionCodec.COMMAND, 0x0200}}) {
+            boolean threw = false;
+            try {
+                WebSessionCodec.pack(bad[0], 7, "LAMP", bad[1]);
+            } catch (IllegalArgumentException e) {
+                threw = true;
+            }
+            check(threw, "pack accepted kind " + bad[0] + " arg " + bad[1]);
+        }
         System.out.println("SessionHostTest: OK (" + seen.size() + " words)");
     }
 }

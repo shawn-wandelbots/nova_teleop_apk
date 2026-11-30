@@ -11,3 +11,6 @@ std::vector<std::pair<std::string, std::string>> read_intent_extras(android_app*
 
 // getExternalFilesDir(null) (created if missing); empty on failure.
 std::string external_files_dir(android_app* app);
+
+// Calls a public "void name()" method of the activity (TeleopActivity). False if it failed.
+bool call_activity_void(android_app* app, const char* name);

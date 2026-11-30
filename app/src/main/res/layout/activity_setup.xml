@@ -219,6 +219,55 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- Robot head and return to start -->
+            <LinearLayout
+                style="@style/NovaCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/nova_space_16">
+
+                <TextView
+                    style="@style/NovaText.Title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/label_head" />
+
+                <RadioGroup
+                    android:id="@+id/group_head"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <RadioButton
+                        android:id="@+id/radio_head_operator"
+                        style="@style/NovaChoice"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/head_operator" />
+
+                    <RadioButton
+                        android:id="@+id/radio_head_hands"
+                        style="@style/NovaChoice"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/head_hands" />
+
+                    <RadioButton
+                        android:id="@+id/radio_head_locked"
+                        style="@style/NovaChoice"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/head_locked" />
+                </RadioGroup>
+
+                <TextView
+                    style="@style/NovaText.Muted"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/nova_space_16"
+                    android:text="@string/return_hint" />
+            </LinearLayout>
+
             <!-- Advanced (collapsed by default) -->
             <LinearLayout
                 style="@style/NovaCard"

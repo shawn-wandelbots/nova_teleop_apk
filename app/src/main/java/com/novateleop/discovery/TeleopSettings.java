@@ -16,6 +16,8 @@ import java.util.Locale;
 public final class TeleopSettings {
     public static final String FILE_NAME = "nova_teleop_settings.conf";
     public static final String[] PASSTHROUGH_MODES = {"auto", "alpha_blend", "fb"};
+    /** How the robot's head is controlled: by the operator's head, by the hands, or not at all. */
+    public static final String[] HEAD_MODES = {"operator", "hands", "locked"};
     public static final int DEFAULT_ROBOT_PORT = 39500;
     public static final int DEFAULT_RATE_HZ = 100;
     public static final int MIN_RATE_HZ = 1;
@@ -27,6 +29,7 @@ public final class TeleopSettings {
     public int rateHz = DEFAULT_RATE_HZ;
     public String passthrough = PASSTHROUGH_MODES[0];
     public boolean keepRunningUnworn = true;
+    public String headControl = HEAD_MODES[0];
     public int discoveryPort = ProbeCodec.DEFAULT_DISCOVERY_PORT;
 
     /** Null if everything is in range, else the name of the first offending key. */
@@ -36,7 +39,16 @@ public final class TeleopSettings {
         if (rateHz < MIN_RATE_HZ || rateHz > MAX_RATE_HZ) return "rate_hz";
         if (!validPassthrough(passthrough)) return "passthrough";
         if (!validDiscoveryPort(discoveryPort)) return "discovery_port";
+        if (headCode(headControl) == 0) return "head_control";
         return null;
+    }
+
+    /** 1 = operator, 2 = hands, 3 = locked (the codes of the session hello); 0 = not valid. */
+    public static int headCode(String s) {
+        for (int i = 0; i < HEAD_MODES.length; i++) {
+            if (HEAD_MODES[i].equals(s)) return i + 1;
+        }
+        return 0;
     }
 
     public static boolean validPassthrough(String s) {
@@ -59,6 +71,7 @@ public final class TeleopSettings {
         sb.append("passthrough = ").append(passthrough).append('\n');
         sb.append("keep_running_unworn = ").append(keepRunningUnworn ? "true" : "false").append('\n');
         sb.append("discovery_port = ").append(discoveryPort).append('\n');
+        sb.append("head_control = ").append(headControl).append('\n');
         return sb.toString();
     }
 
@@ -95,6 +108,8 @@ public final class TeleopSettings {
             } else if (key.equals("discovery_port")) {
                 int p = NetUtil.parsePort(value);
                 if (validDiscoveryPort(p)) s.discoveryPort = p;
+            } else if (key.equals("head_control")) {
+                if (headCode(value) != 0) s.headControl = value;
             }
         }
         return s;

@@ -121,6 +121,10 @@ bool config_set(Config& c, const std::string& key, const std::string& raw, std::
         if (!parse_int(value, &v) || v < 1024 || v > 65535 || ntb::port_forbidden(static_cast<int>(v)))
             return fail(err, "discovery_port must be 1024..65535 and not a robot teleop port: " + value);
         c.discovery_port = static_cast<int>(v);
+    } else if (key == "head_control") {
+        // Used by the setup screen only (sent to the robot in the session hello).
+        if (value != "operator" && value != "hands" && value != "locked")
+            return fail(err, "head_control must be operator, hands or locked: " + value);
     } else {
         return fail(err, "unknown key: " + key);
     }

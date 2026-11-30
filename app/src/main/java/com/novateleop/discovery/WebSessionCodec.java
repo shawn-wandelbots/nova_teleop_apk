@@ -8,14 +8,24 @@ import java.util.zip.CRC32;
  * closed the connection (goodbye). The robot opens its control web page on hello and closes
  * it on goodbye. The four-letter word is what the operator types into that page to unlock it.
  *
- * 20 bytes, little-endian: "NTC1", version 1, kind, reserved u16 = 0, session u32, word (4
+ * 20 bytes, little-endian: "NTC1", version 1, kind, argument u16, session u32, word (4
  * capital letters), crc32 of the first 16 bytes. Same layout as robot/session.py in the bridge.
+ *
+ * The argument of a hello says how the robot's head is controlled (HEAD_*). A command
+ * ("return to the start position") carries the command in the high byte and a counter in the
+ * low byte; it is sent several times and the robot acts once per counter value.
  */
 public final class WebSessionCodec {
     public static final int DEFAULT_PORT = 39502;
     public static final int WEB_PORT = 8090;
     public static final int HELLO = 1;
     public static final int BYE = 2;
+    public static final int COMMAND = 3;
+    public static final int HEAD_UNSET = 0;
+    public static final int HEAD_OPERATOR = 1;
+    public static final int HEAD_HANDS = 2;
+    public static final int HEAD_LOCKED = 3;
+    public static final int CMD_RETURN_TO_START = 1;
     public static final int SIZE = 20;
 
     /** Short, common, easy to read aloud and to type. */
@@ -46,12 +56,25 @@ public final class WebSessionCodec {
     }
 
     public static byte[] pack(int kind, int session, String word) {
-        if (kind != HELLO && kind != BYE) throw new IllegalArgumentException("kind");
+        return pack(kind, session, word, 0);
+    }
+
+    public static byte[] command(int session, String word, int command, int counter) {
+        return pack(COMMAND, session, word, ((command & 0xff) << 8) | (counter & 0xff));
+    }
+
+    public static byte[] pack(int kind, int session, String word, int arg) {
+        if (kind != HELLO && kind != BYE && kind != COMMAND) throw new IllegalArgumentException("kind");
+        if (kind == BYE && arg != 0) throw new IllegalArgumentException("goodbye takes no argument");
+        if (kind == HELLO && (arg < HEAD_UNSET || arg > HEAD_LOCKED)) throw new IllegalArgumentException("head mode");
+        if (kind == COMMAND && (arg >>> 8) != CMD_RETURN_TO_START) throw new IllegalArgumentException("command");
         if (!validWord(word)) throw new IllegalArgumentException("word must be four capital letters");
         byte[] b = new byte[SIZE];
         b[0] = 0x4e; b[1] = 0x54; b[2] = 0x43; b[3] = 0x31;      // "NTC1"
         b[4] = 1;
         b[5] = (byte) kind;
+        b[6] = (byte) arg;
+        b[7] = (byte) (arg >>> 8);
         for (int i = 0; i < 4; i++) b[8 + i] = (byte) (session >>> (8 * i));
         for (int i = 0; i < 4; i++) b[12 + i] = (byte) word.charAt(i);
         CRC32 crc = new CRC32();

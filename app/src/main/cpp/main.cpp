@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include <chrono>
 #include "android_util.h"
 #include "config.h"
 #include "log.h"
@@ -215,6 +216,8 @@ class App {
     uint32_t stat_frames_ = 0, stat_head_ = 0, stat_hand_[2] = {0, 0}, stat_body_ = 0, stat_body_all_tracked_ = 0,
              stat_body_invalid_joints_ = 0;
     bool last_menu_[2] = {false, false};
+    std::chrono::steady_clock::time_point menu_down_since_{};
+    bool menu_hold_fired_ = false;
 };
 
 void App::fatal(const char* what, XrResult r) {
@@ -984,6 +987,17 @@ void App::sample(XrTime display_time) {
             LOGI("menu button (%s) %s  [not in the datagram: NTB1 has no field for it]", kHandName[h],
                  hands[h].menu ? "pressed" : "released");
             last_menu_[h] = hands[h].menu;
+            if (h == kLeft) {
+                menu_down_since_ = std::chrono::steady_clock::now();
+                menu_hold_fired_ = false;
+            }
+        }
+        // Left menu button held for one second: ask the robot to return to its start position.
+        if (h == kLeft && hands[h].menu && !menu_hold_fired_ &&
+            std::chrono::steady_clock::now() - menu_down_since_ >= std::chrono::milliseconds(1000)) {
+            menu_hold_fired_ = true;
+            bool sent = call_activity_void(app_, "onReturnToStart");
+            LOGI("menu button held: return to start %s", sent ? "requested" : "could not be requested");
         }
     }
     f.left_valid = hands[kLeft].pose_ok && hands[kLeft].inputs_ok;

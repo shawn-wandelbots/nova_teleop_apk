@@ -63,6 +63,7 @@ public class SetupActivity extends Activity {
     private EditText inputRate;
     private EditText inputDiscoveryPort;
     private RadioGroup groupPassthrough;
+    private RadioGroup groupHead;
     private Switch switchKeepRunning;
     private TextView textAddressError;
     private TextView textAdvancedError;
@@ -89,6 +90,7 @@ public class SetupActivity extends Activity {
         inputRate = findViewById(R.id.input_rate);
         inputDiscoveryPort = findViewById(R.id.input_discovery_port);
         groupPassthrough = findViewById(R.id.group_passthrough);
+        groupHead = findViewById(R.id.group_head);
         switchKeepRunning = findViewById(R.id.switch_keep_running);
         textAddressError = findViewById(R.id.text_address_error);
         textAdvancedError = findViewById(R.id.text_advanced_error);
@@ -200,6 +202,8 @@ public class SetupActivity extends Activity {
         if ("fb".equals(s.passthrough)) id = R.id.radio_passthrough_fb;
         groupPassthrough.check(id);
         switchKeepRunning.setChecked(s.keepRunningUnworn);
+        groupHead.check("hands".equals(s.headControl) ? R.id.radio_head_hands
+                : "locked".equals(s.headControl) ? R.id.radio_head_locked : R.id.radio_head_operator);
     }
 
     private void setAdvancedOpen(boolean open) {
@@ -278,6 +282,8 @@ public class SetupActivity extends Activity {
         s.passthrough = checked == R.id.radio_passthrough_alpha_blend ? "alpha_blend"
                 : checked == R.id.radio_passthrough_fb ? "fb" : "auto";
         s.keepRunningUnworn = switchKeepRunning.isChecked();
+        int head = groupHead.getCheckedRadioButtonId();
+        s.headControl = head == R.id.radio_head_hands ? "hands" : head == R.id.radio_head_locked ? "locked" : "operator";
         int dport = readDiscoveryPort();
         if (dport < 0) return null;
         s.discoveryPort = dport;
@@ -565,7 +571,7 @@ public class SetupActivity extends Activity {
         // Tell the robot we are connecting: it opens its control web page, which is unlocked
         // with the word shown here. The immersive view only starts once the operator confirms.
         final TeleopSettings settings = s;
-        String word = WebSession.get().start(s.robotIp, WifiNet.find(this));
+        String word = WebSession.get().start(s.robotIp, WifiNet.find(this), TeleopSettings.headCode(s.headControl));
         if (word == null) {
             launchTeleop(settings);
             return;
