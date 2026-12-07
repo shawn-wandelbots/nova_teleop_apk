@@ -30,12 +30,16 @@ public final class SessionHostTest {
             }
         }
         com.novateleop.discovery.TeleopSettings ts = new com.novateleop.discovery.TeleopSettings();
-        ts.noSensors = true;
+        check(ts.noSensors, "No sensors is on by default");
+        check(com.novateleop.discovery.TeleopSettings.fromText("").noSensors, "empty settings file: No sensors on");
+        ts.noSensors = false;
         ts.headControl = "locked";
         ts.headTiltDeg = 25;
         com.novateleop.discovery.TeleopSettings back = com.novateleop.discovery.TeleopSettings.fromText(ts.toText());
-        check(back.noSensors && back.headTiltDeg == 25 && "locked".equals(back.headControl), "settings round trip");
-        check(!com.novateleop.discovery.TeleopSettings.fromText("no_sensors = maybe\n").noSensors, "bad value keeps default");
+        check(!back.noSensors && back.headTiltDeg == 25 && "locked".equals(back.headControl), "settings round trip (off)");
+        ts.noSensors = true;
+        check(com.novateleop.discovery.TeleopSettings.fromText(ts.toText()).noSensors, "settings round trip (on)");
+        check(com.novateleop.discovery.TeleopSettings.fromText("no_sensors = maybe\n").noSensors, "bad value keeps default");
         Random rnd = new Random(1);
         java.util.Set<String> seen = new java.util.HashSet<String>();
         for (int i = 0; i < 5000; i++) {

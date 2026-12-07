@@ -29,8 +29,12 @@ public final class TeleopSettings {
     public int rateHz = DEFAULT_RATE_HZ;
     public String passthrough = PASSTHROUGH_MODES[0];
     public boolean keepRunningUnworn = true;
-    /** "No sensors": the robot uses only the headset and the two controllers (no motion trackers). */
-    public boolean noSensors = false;
+    /**
+     * "No sensors": the robot uses only the headset and the two controllers (no motion trackers).
+     * On by default: most operators have no motion trackers on, and without them the robot's
+     * full-body mode gets no body data and does not start.
+     */
+    public boolean noSensors = true;
     public String headControl = HEAD_MODES[0];
     public int discoveryPort = ProbeCodec.DEFAULT_DISCOVERY_PORT;
     /** Tilt of the robot's head in "locked" (set position) mode: 0 looks straight ahead, positive looks down. */

@@ -109,5 +109,9 @@
     <string name="unlock_title">Web page unlock word</string>
     <string name="unlock_hint">On a laptop or phone open http://%1$s:%2$d and type this word. The page closes when you leave teleop here, or after 15 minutes without use.</string>
     <string name="unlock_disconnect">Disconnect</string>
+    <string name="unlock_steps_title">Then, step by step</string>
+    <string name="unlock_steps_arms">1. On the page: Unlock, then Start teleoperation mode. Wait about 25 s.\n2. On the page: Go live.\n3. Here: press Start teleop below.\n4. Stand like the robot, face the way it faces. Press X + Y + A + B together, let go.\n5. Press X once.\n6. Hold the left or right grip: that arm follows. Let go: it stops.\nHold the left Menu button 1 s: arms go home.</string>
+    <string name="unlock_steps_both">1. On the page: Unlock, then Start teleoperation mode. Wait about 25 s.\n2. On the page: Go live.\n3. Here: press Start teleop below.\n4. Stand like the robot, face the way it faces. Press X + Y + A + B together, let go.\n5. Hold both grips: the arms follow. Let go: they stop.\nHold the left Menu button 1 s: arms go home.</string>
+    <string name="unlock_safety">Someone keeps the emergency stop in hand. Nobody within reach of the arms.</string>
     <string name="start_failed">Could not start the immersive view: %1$s</string>
 </resources>

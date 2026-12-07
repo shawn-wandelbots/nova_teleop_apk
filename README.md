@@ -147,14 +147,19 @@ The setup screen is the app's launcher entry. It is for connecting to a live rob
   Robot code older than this ignores it: the page still opens, the tilt then stays at 0 and No
   sensors must be set on the control page. Which way a positive tilt turns the head has not been
   checked on the robot yet: try a small number first.
-- **Start teleop.** Shows the four-letter word for the robot's control page, then starts.
+- **No sensors is on by default**, because most operators have no motion trackers on. Switch it
+  off only when the motion trackers are worn and calibrated.
+- **Start teleop.** Shows the four-letter word for the robot's control page, the page address
+  and the steps that follow (page, Go live, calibrate, X once in No sensors mode, grips), then
+  starts.
 
 ## Test path: arms only, head held still
 
 1. Setup screen, Settings: switch on **No sensors**, choose **Set position** and a tilt.
 2. Pick the robot, **Start teleop**. Note the four-letter word.
 3. In a browser, open the robot's control page, type the word, start teleoperation mode there.
-4. In the headset: stand in the robot's pose, press **X + Y + A + B** together and let go.
+4. In the headset: stand like the robot stands and face the way it faces, press
+   **X + Y + A + B** together and let go.
 5. Press **X once**. Now each grip moves its own arm: hold the left grip for the left arm, the
    right grip for the right arm. Let go to pause that arm.
 6. Basic motions. Hold the left **Menu** button for 1 s to send the arms home, then **Leave**.

@@ -67,7 +67,7 @@ public class TeleopActivity extends NativeActivity {
         Intent in = getIntent();
         info.robotLabel = in != null && in.getStringExtra("robot_label") != null ? in.getStringExtra("robot_label") : "Robot";
         info.dev = in != null && in.getBooleanExtra("robot_dev", false);
-        info.noSensors = in != null && in.getBooleanExtra("no_sensors", false);
+        info.noSensors = in != null && in.getBooleanExtra("no_sensors", true);
         panels = new PanelRenderer(this, info);
         panels.setActions(new Runnable() {
             @Override

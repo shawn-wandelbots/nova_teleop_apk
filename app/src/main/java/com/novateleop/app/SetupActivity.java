@@ -836,6 +836,26 @@ public class SetupActivity extends Activity {
         hint.setPadding(0, pad / 2, 0, 0);
         box.addView(big);
         box.addView(hint);
+        TextView stepsTitle = new TextView(this);
+        stepsTitle.setText(R.string.unlock_steps_title);
+        stepsTitle.setTextSize(18);
+        stepsTitle.setTypeface(stepsTitle.getTypeface(), android.graphics.Typeface.BOLD);
+        stepsTitle.setTextColor(getColor(R.color.nova_text));
+        stepsTitle.setPadding(0, pad / 2, 0, 0);
+        box.addView(stepsTitle);
+        TextView steps = new TextView(this);
+        steps.setText(s.noSensors ? R.string.unlock_steps_arms : R.string.unlock_steps_both);
+        steps.setTextSize(16);
+        steps.setLineSpacing(0, 1.25f);
+        steps.setTextColor(getColor(R.color.nova_text));
+        steps.setPadding(0, pad / 4, 0, 0);
+        box.addView(steps);
+        TextView safety = new TextView(this);
+        safety.setText(R.string.unlock_safety);
+        safety.setTextSize(16);
+        safety.setTextColor(getColor(R.color.nova_warning));
+        safety.setPadding(0, pad / 2, 0, 0);
+        box.addView(safety);
         if (dev) {
             TextView devMark = new TextView(this);
             devMark.setText(R.string.dev_mark);
@@ -846,7 +866,7 @@ public class SetupActivity extends Activity {
         }
         new AlertDialog.Builder(this)
                 .setTitle(R.string.unlock_title)
-                .setView(box)
+                .setView(scrollable(box))
                 .setCancelable(false)
                 .setPositiveButton(R.string.button_start, new DialogInterface.OnClickListener() {
                     @Override
@@ -866,6 +886,12 @@ public class SetupActivity extends Activity {
                     }
                 })
                 .show();
+    }
+
+    private android.widget.ScrollView scrollable(View v) {
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(v);
+        return sv;
     }
 
     private void launchTeleop(TeleopSettings s, String key, String host, String label, boolean dev) {

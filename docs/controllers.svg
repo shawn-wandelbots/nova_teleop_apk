@@ -20,7 +20,7 @@
 <text x="222" y="369" class="ws" text-anchor="end">arms go home</text>
 <line x1="28" y1="398" x2="732" y2="398" stroke="#33334A"/>
 <text x="28" y="430" class="r" text-anchor="start">X + Y + A + B together, then let go</text>
-<text x="28" y="456" class="rs" text-anchor="start">Calibrate. Stand in the robot's pose first.</text>
+<text x="28" y="456" class="rs" text-anchor="start">Calibrate. Stand like the robot, face the way it faces.</text>
 <text x="28" y="542" class="r" text-anchor="start">Y + left trigger, or B + right trigger</text>
 <text x="28" y="568" class="rs" text-anchor="start">Next hand gesture.</text>
 <text x="28" y="598" class="r" text-anchor="start">Leave</text>

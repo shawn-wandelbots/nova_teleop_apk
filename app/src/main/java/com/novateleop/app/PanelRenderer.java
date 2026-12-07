@@ -520,7 +520,7 @@ final class PanelRenderer {
         label(c, gripHeld, 538, 274, 20, cMuted, false);
         label(c, gripFree, 538, 298, 20, cMuted, false);
         String[][] rows = {
-                {"X + Y + A + B together, then let go", "Calibrate. Stand in the robot's pose first."},
+                {"X + Y + A + B together, then let go", "Calibrate. Stand like the robot, face the way it faces."},
                 info.noSensors
                         ? new String[] {"Then press X once", "One arm at a time: each grip moves its own arm."}
                         : new String[] {"Hold both grips", "Both arms follow you. Let go of both to pause."},
