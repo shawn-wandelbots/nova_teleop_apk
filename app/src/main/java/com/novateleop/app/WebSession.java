@@ -37,7 +37,8 @@ final class WebSession {
     }
 
     /** Starts a new session with a new word (ending any earlier one). Returns the word. */
-    synchronized String start(final String ip, final DiscoveryScanner.SocketHook hook, final int headMode) {
+    synchronized String start(final String ip, final DiscoveryScanner.SocketHook hook, final int headMode,
+                              final int tiltDeg, final boolean noSensors) {
         stop();
         if (!NetUtil.isIpv4Literal(ip)) return null;
         final String w = WebSessionCodec.randomWord(random);
@@ -56,6 +57,8 @@ final class WebSession {
                 String addrFor = null;
                 try {
                     byte[] hello = WebSessionCodec.pack(WebSessionCodec.HELLO, session, w, headMode);
+                    // Sent with every hello. Older robot code does not know this kind and ignores it.
+                    byte[] options = WebSessionCodec.options(session, w, tiltDeg, noSensors);
                     while (running) {
                         try {
                             // The robot's address can change while the session lives (retarget): the same
@@ -77,6 +80,7 @@ final class WebSession {
                             }
                             if (addr != null) {
                                 socket.send(new DatagramPacket(hello, hello.length, addr, WebSessionCodec.DEFAULT_PORT));
+                                socket.send(new DatagramPacket(options, options.length, addr, WebSessionCodec.DEFAULT_PORT));
                             }
                         } catch (java.io.IOException e) {
                             // After sleep or a Wi-Fi reconnect the old socket is dead for good:

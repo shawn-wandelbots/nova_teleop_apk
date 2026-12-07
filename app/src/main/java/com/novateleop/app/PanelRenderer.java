@@ -33,6 +33,8 @@ final class PanelRenderer {
     static final class Info {
         String robotLabel = "";
         boolean dev;
+        /** "No sensors" (arms only): no body data is expected, and each grip moves its own arm (after X). */
+        boolean noSensors;
     }
 
     private static final class Spec {
@@ -62,7 +64,7 @@ final class PanelRenderer {
             new Spec(STATUS, 600, 170, -0.40f, -0.50f, 0.45f, false),
             new Spec(SESSION, 600, 170, -0.40f, -0.31f, 0.45f, false),
             new Spec(TOOLS, 600, 120, 0.40f, -0.50f, 0.45f, true),
-            new Spec(HELP, 760, 580, 0.54f, 0.02f, 0.54f, false),
+            new Spec(HELP, 760, 636, 0.54f, 0.02f, 0.54f, false),
             new Spec(ASK, 600, 190, 0.40f, -0.33f, 0.45f, true),
             new Spec(DEV, 600, 380, -0.56f, 0.12f, 0.45f, false),
     };
@@ -385,10 +387,12 @@ final class PanelRenderer {
         boolean searching = link.startsWith("searching");
         x = chip(c, link, x, 112, searching ? cWarning : cSuccess);
         x = chip(c, String.format(Locale.US, "%.0f fps", fps), x, 112, cMuted);
-        String b = body == 1 ? "tracking: real" : body == 2 ? "tracking: frozen" : "tracking: placeholder";
+        // With No sensors the robot ignores body data, so a frozen or missing body is not a warning.
+        String b = info.noSensors ? "no sensors: arms only" : body == 1 ? "tracking: real"
+                : body == 2 ? "tracking: frozen" : "tracking: placeholder";
         // second line
         float x2 = 24;
-        x2 = chip(c, b, x2, 156, body == 1 ? cSuccess : body == 2 ? cError : cWarning);
+        x2 = chip(c, b, x2, 156, info.noSensors ? cTertiary : body == 1 ? cSuccess : body == 2 ? cError : cWarning);
         if (!word.isEmpty()) chip(c, "page word " + word, x2, 156, cTertiary);
     }
 
@@ -443,17 +447,22 @@ final class PanelRenderer {
         rlabel(c, "Index trigger", 222, 160, 22, cText, true);
         rlabel(c, "closes the hand", 222, 184, 20, cMuted, false);
         rlabel(c, "Grip", 222, 250, 22, cText, true);
-        rlabel(c, "both: arms follow", 222, 274, 20, cMuted, false);
-        rlabel(c, "let go: pause", 222, 298, 20, cMuted, false);
+        String gripHeld = info.noSensors ? "held: this arm follows" : "both held: arms follow";
+        String gripFree = info.noSensors ? "let go: it pauses" : "let go: pause";
+        rlabel(c, gripHeld, 222, 274, 20, cMuted, false);
+        rlabel(c, gripFree, 222, 298, 20, cMuted, false);
         rlabel(c, "Menu, hold 1 s", 222, 345, 22, cWarning, true);
         rlabel(c, "arms go home", 222, 369, 20, cWarning, false);
         label(c, "Index trigger", 538, 160, 22, cText, true);
         label(c, "closes the hand", 538, 184, 20, cMuted, false);
         label(c, "Grip", 538, 250, 22, cText, true);
-        label(c, "both: arms follow", 538, 274, 20, cMuted, false);
-        label(c, "let go: pause", 538, 298, 20, cMuted, false);
+        label(c, gripHeld, 538, 274, 20, cMuted, false);
+        label(c, gripFree, 538, 298, 20, cMuted, false);
         String[][] rows = {
                 {"X + Y + A + B together, then let go", "Calibrate. Stand in the robot's pose first."},
+                info.noSensors
+                        ? new String[] {"Then press X once", "One arm at a time: each grip moves its own arm."}
+                        : new String[] {"Hold both grips", "Both arms follow you. Let go of both to pause."},
                 {"Y + left trigger, or B + right trigger", "Next hand gesture."},
                 {"Leave", "Point at Leave, hold the trigger 2 s. Both grips released."},
         };

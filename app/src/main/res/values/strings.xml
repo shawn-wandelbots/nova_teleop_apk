@@ -68,6 +68,7 @@
     <string name="passthrough_auto">auto</string>
     <string name="passthrough_alpha_blend">alpha_blend</string>
     <string name="passthrough_fb">fb</string>
+    <string name="label_no_sensors">No sensors (arms only: headset and controllers, no motion trackers)</string>
     <string name="label_keep_running">Keep running when the headset is not worn</string>
     <string name="label_discovery_port">Discovery port</string>
     <string name="error_discovery_port_invalid">Discovery port must be 1024 to 65535 and not one of the robot\'s own teleop ports.</string>

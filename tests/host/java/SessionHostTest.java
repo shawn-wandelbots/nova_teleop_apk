@@ -18,6 +18,24 @@ public final class SessionHostTest {
                 .equals("4e54433101010000785634124c414d504508e36f"), "hello bytes");
         check(hex(WebSessionCodec.pack(WebSessionCodec.BYE, 0xFFFFFFFF, "ZEST"))
                 .equals("4e54433101020000ffffffff5a4553547ac2f077"), "goodbye bytes");
+        check(hex(WebSessionCodec.options(0x12345678, "LAMP", 20, true))
+                .equals("4e54433101045401785634124c414d50769630b9"), "options bytes (same as the robot's session.py)");
+        check(WebSessionCodec.options(1, "LAMP", -30, false)[6] == 34, "tilt -30 is sent as 34");
+        for (int[] bad : new int[][] {{61, 0}, {-31, 0}}) {
+            try {
+                WebSessionCodec.options(1, "LAMP", bad[0], bad[1] == 1);
+                throw new AssertionError("tilt " + bad[0] + " must be refused");
+            } catch (IllegalArgumentException expected) {
+                // fine
+            }
+        }
+        com.novateleop.discovery.TeleopSettings ts = new com.novateleop.discovery.TeleopSettings();
+        ts.noSensors = true;
+        ts.headControl = "locked";
+        ts.headTiltDeg = 25;
+        com.novateleop.discovery.TeleopSettings back = com.novateleop.discovery.TeleopSettings.fromText(ts.toText());
+        check(back.noSensors && back.headTiltDeg == 25 && "locked".equals(back.headControl), "settings round trip");
+        check(!com.novateleop.discovery.TeleopSettings.fromText("no_sensors = maybe\n").noSensors, "bad value keeps default");
         Random rnd = new Random(1);
         java.util.Set<String> seen = new java.util.HashSet<String>();
         for (int i = 0; i < 5000; i++) {

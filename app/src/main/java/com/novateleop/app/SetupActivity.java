@@ -83,6 +83,7 @@ public class SetupActivity extends Activity {
     private RadioGroup groupPassthrough;
     private RadioGroup groupHead;
     private Switch switchKeepRunning;
+    private Switch switchNoSensors;
     private TextView textAddressError;
     private TextView textAdvancedError;
     private TextView textStartError;
@@ -118,6 +119,7 @@ public class SetupActivity extends Activity {
         groupPassthrough = findViewById(R.id.group_passthrough);
         groupHead = findViewById(R.id.group_head);
         switchKeepRunning = findViewById(R.id.switch_keep_running);
+        switchNoSensors = findViewById(R.id.switch_no_sensors);
         textAddressError = findViewById(R.id.text_address_error);
         textAdvancedError = findViewById(R.id.text_advanced_error);
         textStartError = findViewById(R.id.text_start_error);
@@ -348,6 +350,7 @@ public class SetupActivity extends Activity {
         if ("fb".equals(settings.passthrough)) id = R.id.radio_passthrough_fb;
         groupPassthrough.check(id);
         switchKeepRunning.setChecked(settings.keepRunningUnworn);
+        switchNoSensors.setChecked(settings.noSensors);
         groupHead.check("hands".equals(settings.headControl) ? R.id.radio_head_hands
                 : "locked".equals(settings.headControl) ? R.id.radio_head_locked : R.id.radio_head_operator);
         setTilt(settings.headTiltDeg);
@@ -410,6 +413,7 @@ public class SetupActivity extends Activity {
         s.passthrough = checked == R.id.radio_passthrough_alpha_blend ? "alpha_blend"
                 : checked == R.id.radio_passthrough_fb ? "fb" : "auto";
         s.keepRunningUnworn = switchKeepRunning.isChecked();
+        s.noSensors = switchNoSensors.isChecked();
         int head = groupHead.getCheckedRadioButtonId();
         s.headControl = head == R.id.radio_head_hands ? "hands" : head == R.id.radio_head_locked ? "locked" : "operator";
         s.headTiltDeg = settings.headTiltDeg;
@@ -808,7 +812,8 @@ public class SetupActivity extends Activity {
         final String label = (row.title() + (row.robotId.isEmpty() ? "" : " · " + row.robotId));
         final boolean dev = row.dev;
         final String host = row.host;
-        String word = WebSession.get().start(s.robotIp, WifiNet.find(this), TeleopSettings.headCode(s.headControl));
+        String word = WebSession.get().start(s.robotIp, WifiNet.find(this), TeleopSettings.headCode(s.headControl),
+                s.headTiltDeg, s.noSensors);
         if (word == null) {
             launchTeleop(settingsFinal, key, host, label, dev);
             return;
@@ -875,6 +880,7 @@ public class SetupActivity extends Activity {
         i.putExtra("keep_running_unworn", s.keepRunningUnworn);
         i.putExtra("robot_label", label);
         i.putExtra("robot_dev", dev);
+        i.putExtra("no_sensors", s.noSensors);
         try {
             startActivity(i);
         } catch (RuntimeException e) {

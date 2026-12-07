@@ -21,6 +21,9 @@ public final class WebSessionCodec {
     public static final int HELLO = 1;
     public static final int BYE = 2;
     public static final int COMMAND = 3;
+    /** Sent with every hello; carries the head tilt and the "no sensors" choice. Older robots ignore this kind. */
+    public static final int OPTIONS = 4;
+    public static final int TILT_BIAS = 64;
     public static final int HEAD_UNSET = 0;
     public static final int HEAD_OPERATOR = 1;
     public static final int HEAD_HANDS = 2;
@@ -63,10 +66,17 @@ public final class WebSessionCodec {
         return pack(COMMAND, session, word, ((command & 0xff) << 8) | (counter & 0xff));
     }
 
+    /** Options datagram: low byte = tilt degrees + 64 (-30..60), high byte bit 0 = no sensors (arms only). */
+    public static byte[] options(int session, String word, int tiltDeg, boolean armsOnly) {
+        return pack(OPTIONS, session, word, ((armsOnly ? 1 : 0) << 8) | (tiltDeg + TILT_BIAS));
+    }
+
     public static byte[] pack(int kind, int session, String word, int arg) {
-        if (kind != HELLO && kind != BYE && kind != COMMAND) throw new IllegalArgumentException("kind");
+        if (kind != HELLO && kind != BYE && kind != COMMAND && kind != OPTIONS) throw new IllegalArgumentException("kind");
         if (kind == BYE && arg != 0) throw new IllegalArgumentException("goodbye takes no argument");
         if (kind == HELLO && (arg < HEAD_UNSET || arg > HEAD_LOCKED)) throw new IllegalArgumentException("head mode");
+        if (kind == OPTIONS && ((arg >>> 8) > 1 || (arg & 0xff) - TILT_BIAS < -30 || (arg & 0xff) - TILT_BIAS > 60))
+            throw new IllegalArgumentException("options");
         if (kind == COMMAND && (arg >>> 8) != CMD_RETURN_TO_START) throw new IllegalArgumentException("command");
         if (!validWord(word)) throw new IllegalArgumentException("word must be four capital letters");
         byte[] b = new byte[SIZE];

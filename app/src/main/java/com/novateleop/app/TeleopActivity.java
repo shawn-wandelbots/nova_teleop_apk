@@ -18,7 +18,8 @@ public class TeleopActivity extends NativeActivity {
     private static final String TAG = "nova_teleop";
     /** Intent extras understood by the native code (config.cpp keys). */
     static final String[] SETTING_KEYS = {"robot_ip", "robot_port", "rate_hz", "passthrough", "keep_running_unworn",
-            "stale_ms", "pose_time", "body_require_tracked", "reference_space", "robot_label", "robot_dev"};
+            "stale_ms", "pose_time", "body_require_tracked", "reference_space", "robot_label", "robot_dev",
+            "no_sensors"};
 
     static {
         // The native code is started by NativeActivity itself; loading the same library here makes the
@@ -66,6 +67,7 @@ public class TeleopActivity extends NativeActivity {
         Intent in = getIntent();
         info.robotLabel = in != null && in.getStringExtra("robot_label") != null ? in.getStringExtra("robot_label") : "Robot";
         info.dev = in != null && in.getBooleanExtra("robot_dev", false);
+        info.noSensors = in != null && in.getBooleanExtra("no_sensors", false);
         panels = new PanelRenderer(this, info);
         panels.setActions(new Runnable() {
             @Override

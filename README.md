@@ -141,9 +141,23 @@ The setup screen is the app's launcher entry. It is for connecting to a live rob
   A full box jumps to the next. A switch changes to a URL for robots that have a host name.
 - **Settings.** Fold them away with the first button, or move the block to the end of the page.
   Robot head: follows my head, follows the hands, or set position with a tilt number (0 looks
-  straight ahead, more looks down). The tilt is stored on the headset; the robot software does not
-  read it yet.
+  straight ahead, more looks down). **No sensors**: the robot uses only the headset and the two
+  controllers, no motion trackers ("Arms only" on the robot's control page).
+  Tilt and No sensors go to the robot in a small extra message (NTC1 kind 4) next to the hello.
+  Robot code older than this ignores it: the page still opens, the tilt then stays at 0 and No
+  sensors must be set on the control page. Which way a positive tilt turns the head has not been
+  checked on the robot yet: try a small number first.
 - **Start teleop.** Shows the four-letter word for the robot's control page, then starts.
+
+## Test path: arms only, head held still
+
+1. Setup screen, Settings: switch on **No sensors**, choose **Set position** and a tilt.
+2. Pick the robot, **Start teleop**. Note the four-letter word.
+3. In a browser, open the robot's control page, type the word, start teleoperation mode there.
+4. In the headset: stand in the robot's pose, press **X + Y + A + B** together and let go.
+5. Press **X once**. Now each grip moves its own arm: hold the left grip for the left arm, the
+   right grip for the right arm. Let go to pause that arm.
+6. Basic motions. Hold the left **Menu** button for 1 s to send the arms home, then **Leave**.
 
 ## In the headset
 
@@ -158,6 +172,8 @@ over passthrough (the Android code draws them into pictures, the native code sho
 - **Tools:** Arms home (asks first), Help, Leave.
 - **Help:** the robot controls as a picture of both controllers (below), shown at the start, then
   hidden. Call it back with Help.
+- **Status in No sensors mode:** the tracking chip says "no sensors: arms only" instead of the
+  amber "placeholder" warning, and Help explains one arm per grip.
 - **Arms home shortcut:** hold the left Menu button for 1 second. A bar fills on the Session panel,
   then it says "Arms sent home". Let go early and nothing is sent.
 - **Leave:** point at Leave and hold the trigger for 2 seconds. "Leaving..." shows, the goodbye is

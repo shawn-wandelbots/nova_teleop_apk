@@ -29,6 +29,8 @@ public final class TeleopSettings {
     public int rateHz = DEFAULT_RATE_HZ;
     public String passthrough = PASSTHROUGH_MODES[0];
     public boolean keepRunningUnworn = true;
+    /** "No sensors": the robot uses only the headset and the two controllers (no motion trackers). */
+    public boolean noSensors = false;
     public String headControl = HEAD_MODES[0];
     public int discoveryPort = ProbeCodec.DEFAULT_DISCOVERY_PORT;
     /** Tilt of the robot's head in "locked" (set position) mode: 0 looks straight ahead, positive looks down. */
@@ -77,6 +79,7 @@ public final class TeleopSettings {
         sb.append("keep_running_unworn = ").append(keepRunningUnworn ? "true" : "false").append('\n');
         sb.append("discovery_port = ").append(discoveryPort).append('\n');
         sb.append("head_control = ").append(headControl).append('\n');
+        sb.append("no_sensors = ").append(noSensors ? "true" : "false").append('\n');
         sb.append("head_tilt = ").append(headTiltDeg).append('\n');
         return sb.toString();
     }
@@ -116,6 +119,10 @@ public final class TeleopSettings {
                 if (validDiscoveryPort(p)) s.discoveryPort = p;
             } else if (key.equals("head_control")) {
                 if (headCode(value) != 0) s.headControl = value;
+            } else if (key.equals("no_sensors")) {
+                String v = value.toLowerCase(Locale.ROOT);
+                if (v.equals("true") || v.equals("1") || v.equals("yes") || v.equals("on")) s.noSensors = true;
+                if (v.equals("false") || v.equals("0") || v.equals("no") || v.equals("off")) s.noSensors = false;
             } else if (key.equals("head_tilt")) {
                 try {
                     int t = Integer.parseInt(value);

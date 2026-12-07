@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 580" width="760" height="580" role="img"><title>Nova Teleop controller help</title><desc>Left and right controller with trigger, grip, face buttons and the Menu button that sends the arms home when held for one second.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 636" width="760" height="636" role="img"><title>Nova Teleop controller help</title><desc>Left and right controller with trigger, grip, face buttons and the Menu button that sends the arms home when held for one second.</desc>
 <style>text{font-family:Inter,Arial,sans-serif}.h{font-size:34px;font-weight:700;fill:#F4F4F8}.m{font-size:22px;font-weight:700;fill:#9A9AB0}.t{font-size:22px;font-weight:700;fill:#F4F4F8}.s{font-size:20px;fill:#9A9AB0}.w{font-size:22px;font-weight:700;fill:#F59E0B}.ws{font-size:20px;fill:#F59E0B}.r{font-size:24px;font-weight:700;fill:#F4F4F8}.rs{font-size:21px;fill:#9A9AB0}.b{font-size:20px;font-weight:700;fill:#F4F4F8}</style>
-<rect x="2" y="2" width="756" height="576" rx="26" fill="#12121C" stroke="#33334A" stroke-width="2"/>
+<rect x="2" y="2" width="756" height="632" rx="26" fill="#12121C" stroke="#33334A" stroke-width="2"/>
 <text x="28" y="52" class="h" text-anchor="start">Controls</text>
 <text x="250" y="92" class="m" text-anchor="start">Left hand</text>
 <text x="408" y="92" class="m" text-anchor="start">Right hand</text>
@@ -9,20 +9,20 @@
 <text x="222" y="160" class="t" text-anchor="end">Index trigger</text>
 <text x="222" y="184" class="s" text-anchor="end">closes the hand</text>
 <text x="222" y="250" class="t" text-anchor="end">Grip</text>
-<text x="222" y="274" class="s" text-anchor="end">both: arms follow</text>
-<text x="222" y="298" class="s" text-anchor="end">let go: pause</text>
+<text x="222" y="274" class="s" text-anchor="end">held: this arm follows</text>
+<text x="222" y="298" class="s" text-anchor="end">let go: it pauses</text>
 <text x="538" y="160" class="t" text-anchor="start">Index trigger</text>
 <text x="538" y="184" class="s" text-anchor="start">closes the hand</text>
 <text x="538" y="250" class="t" text-anchor="start">Grip</text>
-<text x="538" y="274" class="s" text-anchor="start">both: arms follow</text>
-<text x="538" y="298" class="s" text-anchor="start">let go: pause</text>
+<text x="538" y="274" class="s" text-anchor="start">held: this arm follows</text>
+<text x="538" y="298" class="s" text-anchor="start">let go: it pauses</text>
 <text x="222" y="345" class="w" text-anchor="end">Menu, hold 1 s</text>
 <text x="222" y="369" class="ws" text-anchor="end">arms go home</text>
 <line x1="28" y1="398" x2="732" y2="398" stroke="#33334A"/>
 <text x="28" y="430" class="r" text-anchor="start">X + Y + A + B together, then let go</text>
 <text x="28" y="456" class="rs" text-anchor="start">Calibrate. Stand in the robot's pose first.</text>
-<text x="28" y="486" class="r" text-anchor="start">Y + left trigger, or B + right trigger</text>
-<text x="28" y="512" class="rs" text-anchor="start">Next hand gesture.</text>
-<text x="28" y="542" class="r" text-anchor="start">Leave</text>
-<text x="28" y="568" class="rs" text-anchor="start">Point at Leave, hold the trigger 2 s. Both grips released.</text>
-</svg>
+<text x="28" y="542" class="r" text-anchor="start">Y + left trigger, or B + right trigger</text>
+<text x="28" y="568" class="rs" text-anchor="start">Next hand gesture.</text>
+<text x="28" y="598" class="r" text-anchor="start">Leave</text>
+<text x="28" y="624" class="rs" text-anchor="start">Point at Leave, hold the trigger 2 s. Both grips released.</text>
+<text x="28" y="486" class="r" text-anchor="start">Then press X once</text><text x="28" y="512" class="rs" text-anchor="start">One arm at a time: each grip moves its own arm.</text></svg>

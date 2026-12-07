@@ -456,6 +456,14 @@
                     </RadioGroup>
 
                     <Switch
+                        android:id="@+id/switch_no_sensors"
+                        style="@style/NovaChoice"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/nova_space_16"
+                        android:text="@string/label_no_sensors" />
+
+                    <Switch
                         android:id="@+id/switch_keep_running"
                         style="@style/NovaChoice"
                         android:layout_width="match_parent"
