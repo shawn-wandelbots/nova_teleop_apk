@@ -31,6 +31,10 @@ public final class TeleopSettings {
     public boolean keepRunningUnworn = true;
     public String headControl = HEAD_MODES[0];
     public int discoveryPort = ProbeCodec.DEFAULT_DISCOVERY_PORT;
+    /** Tilt of the robot's head in "locked" (set position) mode: 0 looks straight ahead, positive looks down. */
+    public static final int MIN_TILT_DEG = -30;
+    public static final int MAX_TILT_DEG = 60;
+    public int headTiltDeg = 0;
 
     /** Null if everything is in range, else the name of the first offending key. */
     public String firstInvalidKey() {
@@ -40,6 +44,7 @@ public final class TeleopSettings {
         if (!validPassthrough(passthrough)) return "passthrough";
         if (!validDiscoveryPort(discoveryPort)) return "discovery_port";
         if (headCode(headControl) == 0) return "head_control";
+        if (headTiltDeg < MIN_TILT_DEG || headTiltDeg > MAX_TILT_DEG) return "head_tilt";
         return null;
     }
 
@@ -72,6 +77,7 @@ public final class TeleopSettings {
         sb.append("keep_running_unworn = ").append(keepRunningUnworn ? "true" : "false").append('\n');
         sb.append("discovery_port = ").append(discoveryPort).append('\n');
         sb.append("head_control = ").append(headControl).append('\n');
+        sb.append("head_tilt = ").append(headTiltDeg).append('\n');
         return sb.toString();
     }
 
@@ -110,6 +116,13 @@ public final class TeleopSettings {
                 if (validDiscoveryPort(p)) s.discoveryPort = p;
             } else if (key.equals("head_control")) {
                 if (headCode(value) != 0) s.headControl = value;
+            } else if (key.equals("head_tilt")) {
+                try {
+                    int t = Integer.parseInt(value);
+                    if (t >= MIN_TILT_DEG && t <= MAX_TILT_DEG) s.headTiltDeg = t;
+                } catch (NumberFormatException e) {
+                    // keep the default
+                }
             }
         }
         return s;

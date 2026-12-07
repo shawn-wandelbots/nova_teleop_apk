@@ -36,6 +36,11 @@ class Sender {
     uint64_t nan_ticks() const { return nan_ticks_.load(); }      // ticks skipped: non-finite values
     uint64_t send_errors() const { return send_errors_.load(); }
     uint64_t reopens() const { return reopens_.load(); }           // socket re-created after send failures
+    // Called from other threads (network change, same robot found at a new address). The sender
+    // thread applies them before its next send, so the socket is only ever touched by one thread.
+    bool retarget(const std::string& ip, int port, std::string* err);
+    void request_reopen() { reopen_requested_.store(true); }
+
     uint64_t last_send_mono_ns() const { return last_send_mono_ns_.load(); }
     bool last_sent_had_body() const { return last_had_body_.load(); }
 
@@ -48,6 +53,10 @@ class Sender {
     int fd_ = -1;
     sockaddr_in dst_{};
     std::atomic<uint64_t> reopens_{0};
+    std::atomic<bool> reopen_requested_{false};
+    std::atomic<bool> retarget_pending_{false};
+    std::mutex target_mu_;
+    sockaddr_in new_dst_{};
     uint32_t session_ = 0;
     uint64_t period_ns_ = 10000000;
     uint64_t stale_ns_ = 100000000;

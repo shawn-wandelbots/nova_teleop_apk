@@ -9,7 +9,6 @@
     android:paddingEnd="@dimen/nova_space_32"
     android:paddingBottom="@dimen/nova_space_24">
 
-    <!-- Text wordmark only: there is no logo asset. -->
     <TextView
         android:id="@+id/wordmark"
         style="@style/NovaText.Wordmark"
@@ -17,7 +16,6 @@
         android:layout_height="wrap_content"
         android:text="@string/wordmark" />
 
-    <!-- Always visible, outside the scrolling area. -->
     <TextView
         android:id="@+id/safety_line"
         style="@style/NovaText.Safety"
@@ -38,81 +36,235 @@
         android:scrollbarStyle="outsideOverlay">
 
         <LinearLayout
+            android:id="@+id/column"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:focusable="true"
             android:focusableInTouchMode="true"
             android:orientation="vertical">
 
-            <!-- Robot address -->
+            <!-- Robots: found on the network + connected before -->
             <LinearLayout
+                android:id="@+id/card_robots"
                 style="@style/NovaCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
-                <TextView
-                    style="@style/NovaText.Title"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/section_robot" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        style="@style/NovaText.Title"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/section_robots" />
+
+                    <TextView
+                        android:id="@+id/text_find_status"
+                        style="@style/NovaText.Muted"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/text_headset"
+                    style="@style/NovaText.Muted"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/nova_space_4" />
+
+                <LinearLayout
+                    android:id="@+id/list_robots"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/text_empty_hint"
+                    style="@style/NovaText.Muted"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/nova_space_16"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/text_check"
+                    style="@style/NovaText.Muted"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/nova_space_8" />
+
+                <TextView
+                    android:id="@+id/text_start_error"
+                    style="@style/NovaText.Error"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/nova_space_8"
+                    android:visibility="gone" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/nova_space_16"
-                    android:baselineAligned="false"
                     android:orientation="horizontal">
 
-                    <LinearLayout
-                        android:layout_width="0dp"
+                    <Button
+                        android:id="@+id/button_start"
+                        style="@style/NovaButton.Primary.Large"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:text="@string/button_start" />
 
-                        <TextView
-                            style="@style/NovaText.Label"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:labelFor="@+id/input_address"
-                            android:text="@string/label_address" />
-
-                        <EditText
-                            android:id="@+id/input_address"
-                            style="@style/NovaInput"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/nova_space_8"
-                            android:digits="0123456789."
-                            android:hint="@string/hint_address"
-                            android:importantForAutofill="no"
-                            android:inputType="number|numberDecimal"
-                            android:maxLength="15" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="@dimen/nova_port_field_width"
+                    <Button
+                        android:id="@+id/button_add"
+                        style="@style/NovaButton.Secondary"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="@dimen/nova_space_16"
-                        android:orientation="vertical">
+                        android:text="@string/button_add_robot" />
 
-                        <TextView
-                            style="@style/NovaText.Label"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:labelFor="@+id/input_port"
-                            android:text="@string/label_port" />
-
-                        <EditText
-                            android:id="@+id/input_port"
-                            style="@style/NovaInput"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/nova_space_8"
-                            android:importantForAutofill="no"
-                            android:inputType="number"
-                            android:maxLength="5" />
-                    </LinearLayout>
+                    <Button
+                        android:id="@+id/button_find"
+                        style="@style/NovaButton.Secondary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/nova_space_16"
+                        android:text="@string/button_search_again" />
                 </LinearLayout>
+            </LinearLayout>
+
+            <!-- Add robot: four number boxes (the dots are implied) or a URL -->
+            <LinearLayout
+                android:id="@+id/card_add"
+                style="@style/NovaCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/nova_space_16"
+                android:visibility="gone">
+
+                <TextView
+                    style="@style/NovaText.Title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/section_add" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/nova_space_16"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/button_mode_ip"
+                        style="@style/NovaButton.Primary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/mode_address" />
+
+                    <Button
+                        android:id="@+id/button_mode_url"
+                        style="@style/NovaButton.Secondary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/nova_space_8"
+                        android:text="@string/mode_url" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/box_ip"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/nova_space_16"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/part_1"
+                        style="@style/NovaInput"
+                        android:layout_width="96dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:importantForAutofill="no"
+                        android:inputType="number"
+                        android:maxLength="3"
+                        android:paddingStart="0dp"
+                        android:paddingEnd="0dp" />
+
+                    <TextView
+                        style="@style/NovaText.Address"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="@dimen/nova_space_8"
+                        android:paddingEnd="@dimen/nova_space_8"
+                        android:text="." />
+
+                    <EditText
+                        android:id="@+id/part_2"
+                        style="@style/NovaInput"
+                        android:layout_width="96dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:importantForAutofill="no"
+                        android:inputType="number"
+                        android:maxLength="3"
+                        android:paddingStart="0dp"
+                        android:paddingEnd="0dp" />
+
+                    <TextView
+                        style="@style/NovaText.Address"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="@dimen/nova_space_8"
+                        android:paddingEnd="@dimen/nova_space_8"
+                        android:text="." />
+
+                    <EditText
+                        android:id="@+id/part_3"
+                        style="@style/NovaInput"
+                        android:layout_width="96dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:importantForAutofill="no"
+                        android:inputType="number"
+                        android:maxLength="3"
+                        android:paddingStart="0dp"
+                        android:paddingEnd="0dp" />
+
+                    <TextView
+                        style="@style/NovaText.Address"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="@dimen/nova_space_8"
+                        android:paddingEnd="@dimen/nova_space_8"
+                        android:text="." />
+
+                    <EditText
+                        android:id="@+id/part_4"
+                        style="@style/NovaInput"
+                        android:layout_width="96dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:importantForAutofill="no"
+                        android:inputType="number"
+                        android:maxLength="3"
+                        android:paddingStart="0dp"
+                        android:paddingEnd="0dp" />
+                </LinearLayout>
+
+                <EditText
+                    android:id="@+id/input_url"
+                    style="@style/NovaInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/nova_space_16"
+                    android:hint="@string/hint_url"
+                    android:importantForAutofill="no"
+                    android:inputType="textUri"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/text_address_error"
@@ -126,36 +278,28 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/nova_space_16"
-                    android:gravity="center_vertical"
                     android:orientation="horizontal">
 
                     <Button
-                        android:id="@+id/button_check"
+                        android:id="@+id/button_add_confirm"
+                        style="@style/NovaButton.Primary"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/button_add_confirm" />
+
+                    <Button
+                        android:id="@+id/button_add_cancel"
                         style="@style/NovaButton.Secondary"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/button_check" />
-
-                    <TextView
-                        android:id="@+id/text_check"
-                        style="@style/NovaText.Muted"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
                         android:layout_marginStart="@dimen/nova_space_16"
-                        android:layout_weight="1" />
+                        android:text="@string/button_cancel" />
                 </LinearLayout>
-
-                <TextView
-                    android:id="@+id/text_headset"
-                    style="@style/NovaText.Muted"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/nova_space_16"
-                    android:text="@string/headset_no_network" />
             </LinearLayout>
 
-            <!-- Discovery -->
+            <!-- Settings: fold away, or move to the end of the page -->
             <LinearLayout
+                android:id="@+id/card_settings"
                 style="@style/NovaCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -167,158 +311,120 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <TextView
-                        style="@style/NovaText.Title"
+                    <Button
+                        android:id="@+id/button_settings_fold"
+                        style="@style/NovaButton.Secondary"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="@string/section_find" />
+                        android:gravity="start|center_vertical"
+                        android:text="@string/settings_show" />
 
                     <Button
-                        android:id="@+id/button_find"
+                        android:id="@+id/button_settings_move"
                         style="@style/NovaButton.Secondary"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/button_find" />
+                        android:layout_marginStart="@dimen/nova_space_8"
+                        android:text="@string/settings_move_down" />
                 </LinearLayout>
 
-                <TextView
-                    android:id="@+id/text_find_status"
-                    style="@style/NovaText.Muted"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/nova_space_8" />
-
                 <LinearLayout
-                    android:id="@+id/list_robots"
+                    android:id="@+id/settings_body"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical" />
-
-                <LinearLayout
-                    android:id="@+id/empty_state"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/nova_space_8"
                     android:orientation="vertical"
                     android:visibility="gone">
 
                     <TextView
-                        style="@style/NovaText.Title"
+                        style="@style/NovaText.Label"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/find_none_title" />
+                        android:layout_marginTop="@dimen/nova_space_24"
+                        android:text="@string/label_head" />
+
+                    <RadioGroup
+                        android:id="@+id/group_head"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <RadioButton
+                            android:id="@+id/radio_head_operator"
+                            style="@style/NovaChoice"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/head_operator" />
+
+                        <RadioButton
+                            android:id="@+id/radio_head_hands"
+                            style="@style/NovaChoice"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/head_hands" />
+
+                        <RadioButton
+                            android:id="@+id/radio_head_locked"
+                            style="@style/NovaChoice"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/head_locked" />
+                    </RadioGroup>
+
+                    <LinearLayout
+                        android:id="@+id/tilt_row"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/nova_space_32"
+                        android:layout_marginTop="@dimen/nova_space_8"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
+
+                        <Button
+                            android:id="@+id/button_tilt_minus"
+                            style="@style/NovaButton.Secondary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="−" />
+
+                        <TextView
+                            android:id="@+id/text_tilt"
+                            style="@style/NovaText.Address"
+                            android:layout_width="120dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center" />
+
+                        <Button
+                            android:id="@+id/button_tilt_plus"
+                            style="@style/NovaButton.Secondary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="+" />
+                    </LinearLayout>
 
                     <TextView
-                        android:id="@+id/text_empty_hint"
+                        android:id="@+id/text_tilt_hint"
+                        style="@style/NovaText.Muted"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/nova_space_32"
+                        android:layout_marginTop="@dimen/nova_space_4"
+                        android:text="@string/tilt_hint"
+                        android:visibility="gone" />
+
+                    <TextView
                         style="@style/NovaText.Muted"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/nova_space_8"
-                        android:text="@string/find_none_hint" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- Robot head and return to start -->
-            <LinearLayout
-                style="@style/NovaCard"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/nova_space_16">
-
-                <TextView
-                    style="@style/NovaText.Title"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/label_head" />
-
-                <RadioGroup
-                    android:id="@+id/group_head"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
-
-                    <RadioButton
-                        android:id="@+id/radio_head_operator"
-                        style="@style/NovaChoice"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/head_operator" />
-
-                    <RadioButton
-                        android:id="@+id/radio_head_hands"
-                        style="@style/NovaChoice"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/head_hands" />
-
-                    <RadioButton
-                        android:id="@+id/radio_head_locked"
-                        style="@style/NovaChoice"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/head_locked" />
-                </RadioGroup>
-
-                <TextView
-                    style="@style/NovaText.Muted"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/nova_space_16"
-                    android:text="@string/return_hint" />
-            </LinearLayout>
-
-            <!-- Advanced (collapsed by default) -->
-            <LinearLayout
-                style="@style/NovaCard"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/nova_space_16">
-
-                <Button
-                    android:id="@+id/button_advanced"
-                    style="@style/NovaButton.Secondary"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/advanced_show" />
-
-                <LinearLayout
-                    android:id="@+id/advanced"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/nova_space_16"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            style="@style/NovaText"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:labelFor="@+id/input_rate"
-                            android:text="@string/label_rate" />
-
-                        <EditText
-                            android:id="@+id/input_rate"
-                            style="@style/NovaInput"
-                            android:layout_width="@dimen/nova_port_field_width"
-                            android:layout_height="wrap_content"
-                            android:importantForAutofill="no"
-                            android:inputType="number"
-                            android:maxLength="3" />
-                    </LinearLayout>
+                        android:text="@string/return_hint" />
 
                     <TextView
-                        style="@style/NovaText"
+                        style="@style/NovaText.Label"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/nova_space_16"
+                        android:layout_marginTop="@dimen/nova_space_24"
                         android:text="@string/label_passthrough" />
 
                     <RadioGroup
@@ -354,13 +460,13 @@
                         style="@style/NovaChoice"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/nova_space_8"
+                        android:layout_marginTop="@dimen/nova_space_16"
                         android:text="@string/label_keep_running" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/nova_space_8"
+                        android:layout_marginTop="@dimen/nova_space_16"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
@@ -369,7 +475,30 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:labelFor="@+id/input_discovery_port"
+                            android:text="@string/label_rate" />
+
+                        <EditText
+                            android:id="@+id/input_rate"
+                            style="@style/NovaInput"
+                            android:layout_width="@dimen/nova_port_field_width"
+                            android:layout_height="wrap_content"
+                            android:importantForAutofill="no"
+                            android:inputType="number"
+                            android:maxLength="3" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/nova_space_16"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            style="@style/NovaText"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
                             android:text="@string/label_discovery_port" />
 
                         <EditText
@@ -402,20 +531,4 @@
             </LinearLayout>
         </LinearLayout>
     </ScrollView>
-
-    <TextView
-        android:id="@+id/text_start_error"
-        style="@style/NovaText.Error"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/nova_space_8"
-        android:visibility="gone" />
-
-    <Button
-        android:id="@+id/button_start"
-        style="@style/NovaButton.Primary.Large"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/nova_space_16"
-        android:text="@string/button_start" />
 </LinearLayout>

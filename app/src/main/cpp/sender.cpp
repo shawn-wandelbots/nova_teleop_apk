@@ -81,6 +81,30 @@ bool Sender::open_socket(std::string* err) {
     return true;
 }
 
+bool Sender::retarget(const std::string& ip, int port, std::string* err) {
+    if (ip.empty() || !is_ipv4_literal(ip)) {
+        if (err) *err = "no valid robot ip";
+        return false;
+    }
+    if (port < 1 || port > 65535 || ntb::port_forbidden(port)) {
+        if (err) *err = "port not allowed";
+        return false;
+    }
+    sockaddr_in d{};
+    d.sin_family = AF_INET;
+    d.sin_port = htons(static_cast<uint16_t>(port));
+    if (inet_pton(AF_INET, ip.c_str(), &d.sin_addr) != 1) {
+        if (err) *err = "inet_pton failed";
+        return false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(target_mu_);
+        new_dst_ = d;
+    }
+    retarget_pending_.store(true);
+    return true;
+}
+
 void Sender::stop() {
     run_.store(false);
     if (thread_.joinable()) thread_.join();
@@ -113,6 +137,27 @@ void Sender::run() {
         ts.tv_nsec = static_cast<long>(next % 1000000000ull);
         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr);
         if (!run_.load()) break;
+        if (retarget_pending_.exchange(false)) {
+            {
+                std::lock_guard<std::mutex> lock(target_mu_);
+                dst_ = new_dst_;
+            }
+            std::string e;
+            if (open_socket(&e)) {
+                reopens_++;
+                LOGI("send target changed: socket re-opened");
+            } else {
+                LOGW("send target changed but the socket could not be opened: %s", e.c_str());
+            }
+        } else if (reopen_requested_.exchange(false)) {
+            std::string e;
+            if (open_socket(&e)) {
+                reopens_++;
+                LOGI("send socket re-opened (network change)");
+            } else {
+                LOGW("could not re-open the send socket: %s", e.c_str());
+            }
+        }
         if (!enabled_.load()) continue;
 
         ntb::Frame f;

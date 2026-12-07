@@ -129,82 +129,51 @@ screen as "Headset address"), or be left out so the bridge locks onto the first 
 
 ## Setup screen
 
-A flat panel in the PICO home environment, operated with the controller pointer and the system
-keyboard. Top to bottom:
+The setup screen is the app's launcher entry. It is for connecting to a live robot.
 
-* **Safety line** (always visible, does not scroll): the app only sends tracking data; the robot
-  moves only if the robot-side bridge is started in publishing mode.
-* **Robot address and port.** Pre-filled with the values used last. The address must be a dotted
-  IPv4 address; the port must be 1..65535 and not 25618, 25619, 15000 or 51000.
-* **Check connection.** Sends the discovery probe to the entered address and reports "Bridge is
-  answering (dry-run)", "… (publishing)" or "No answer from a teleop bridge at this address". It
-  is information only and never blocks starting.
-* **Headset address**: the headset's own IPv4 address, prefix length and interface.
-* **Find robots.** Runs once automatically when the screen opens, and on the button. Each entry
-  shows the address, how it was found ("AgiBot name query (hdu)" and/or "Teleop bridge reply")
-  and, when a bridge answered, model, short id, bridge version, data port and whether the bridge
-  is in dry-run or publishing mode. Tapping an entry fills the address (and the port, if the
-  bridge reported one); it does not start anything. With no result the panel says so and asks:
-  same Wi-Fi? bridge running?
-* **Advanced** (collapsed): send rate (`rate_hz`), passthrough mode (`passthrough`: auto /
-  alpha_blend / fb), keep running when the headset is not worn (`keep_running_unworn`), and the
-  discovery port (`discovery_port`, default 39501).
-* **Start teleop.** Validates the fields, stores them, and starts the immersive view with them.
-  Without a valid address nothing is started, and so nothing is ever sent.
+- **Robots.** The app searches the network by itself when the screen opens and every few seconds
+  after that. The list shows the robots that answer now (model, short id, address, test or live)
+  and the robots you connected to before. The robot you used last is selected for you, even if its
+  address has changed, because the app knows a robot by its model and id, not by its address.
+  "Search again" searches at once. If nothing is found, the headset and the robot must be on the
+  same Wi-Fi.
+- **Add robot.** Four number boxes, the dots are already there (PICO's number pad has no "." key).
+  A full box jumps to the next. A switch changes to a URL for robots that have a host name.
+- **Settings.** Fold them away with the first button, or move the block to the end of the page.
+  Robot head: follows my head, follows the hands, or set position with a tilt number (0 looks
+  straight ahead, more looks down). The tilt is stored on the headset; the robot software does not
+  read it yet.
+- **Start teleop.** Shows the four-letter word for the robot's control page, then starts.
 
-**Getting back to the panel.** The immersive view runs on top of the panel in the same task.
-When it ends (you quit it from the PICO menu, or the runtime ends the session) the panel is
-shown again. If the system only pauses it (home button, system menu), resuming the app returns
-to the immersive view; to change settings, quit the app from the PICO menu and open it again
-from the app library — the icon opens the setup panel. If "Start teleop" is pressed while an
-older immersive instance is still alive with other settings, that instance is shut down
-(sending stops) and a new one is started with the new settings.
+## In the headset
 
-### Discovery: behaviour and limits
+While teleop runs, small panels hang low and at the sides. They are drawn as OpenXR quad layers
+over passthrough (the Android code draws them into pictures, the native code shows them).
 
-"Find robots" uses two mechanisms for about 2 seconds and merges the results by address:
+- **Status:** robot name, link (connected, searching for the robot, reconnected at an address),
+  frames per second, body tracking (real, frozen, placeholder = no body data), the page word and
+  "DEV" in dev mode.
+- **Session:** what the app can know from its own buttons. The robot does not report back, so
+  calibration and the robot's own state are not known here.
+- **Tools:** Arms home (asks first), Help, Leave.
+- **Help:** the robot controls, shown at the start, then hidden. Call it back with Help.
+- **Leave:** point at Leave and hold the trigger for 2 seconds. "Leaving..." shows, the goodbye is
+  sent, the setup screen opens.
 
-1. **LLMNR name query** (RFC 4795) for `hdu`, the default hostname of the AgiBot head computer:
-   a multicast query to 224.0.0.252:5355 on the Wi-Fi interface (sent twice). All answers are
-   collected, several robots may answer. This finds a robot whose bridge is not running. The
-   names are the list `discovery_llmnr_names` in `res/values/config.xml`.
-2. **NTD1 bridge probe** (protocol: `docs/DISCOVERY.md` in `nova_teleop_bridge`): a 16-byte UDP
-   datagram to the subnet broadcast address, to 255.255.255.255, to the address in the address
-   field and to every host that answered the name query, on the discovery port (39501). A bridge
-   replies with model, a 4-character robot id, its data port and its mode.
+The panels work with the controller ray only while both grips are released. While the ray is on a
+panel, the app sends that hand's trigger as released, so pointing at a panel can never close a
+robot hand.
 
-A Wi-Fi multicast lock is held while a scan runs. Nothing that is found starts teleop or sends
-tracking data; a reply is only shown.
+If the robot stops answering, a send fails, or Android reports a network change, the app reopens its
+sockets and searches again in the background. When the same robot answers from a new address it
+carries on there, with the same session id and the same word. Goodbye is only sent when you leave
+on purpose.
 
-Limits:
+## Trying it without a robot
 
-* Multicast and broadcast stay within one network segment, and **client isolation** (guest
-  Wi-Fi, many enterprise access points) blocks both. Typing the address still works, and so does
-  the connection check if unicast between clients is allowed.
-* **LLMNR may be disabled** on a network or on a robot image; then only robots with a running
-  bridge are listed.
-* **Every AgiBot head computer answers to `hdu`.** With several robots the list has several
-  entries; when their bridges run, model and id tell them apart, otherwise only the address does.
-* Replies are not authenticated. A wrong entry can only put a wrong address on the screen; the
-  operator chooses, and the bridge's own rules (sender lock, validation, dry-run default) decide
-  what the robot does.
-* The listed address is the one the answer came from. The robot's address changes with DHCP: scan
-  again instead of trusting an old value.
-
-### Look and branding
-
-The product name is the text wordmark "Wandelbots NOVA Teleop"; there is no logo asset. Colours
-are in `app/src/main/res/values/colors.xml` only, copied from `@wandelbots/design-tokens`
-(nova-design-system, Zero Gravity dark theme) under semantic names (`nova_background`,
-`nova_surface`, `nova_primary`, `nova_on_primary`, `nova_text`, `nova_text_muted`, `nova_error`,
-`nova_success`, …). The tokens belong to the design department: do not invent or override values
-locally, re-copy the file's values when the design system changes. Radius and spacing tokens and
-the text sizes are in `dimens.xml` (body text 18–20 sp, buttons 64–72 dp high, for reading in a
-headset), texts in `strings.xml`.
-
-The font is **Inter** (`res/font/inter_variable.ttf`), Copyright the Inter Project Authors,
-licensed under the SIL Open Font License 1.1. The licence text is in
-`licenses/Inter-OFL-1.1.txt` and must stay with the font.
+On the PC run `python3 tools/dev_robot.py` in the bridge repository. It answers as a robot called
+"DEV" and can act out failures (see the bridge README). Pick "DEV" in the list. The app shows
+"DEV: no robot connected" and a panel with what it is sending.
 
 ## Configuration
 

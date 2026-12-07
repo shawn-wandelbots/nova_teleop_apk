@@ -6,37 +6,56 @@
     android:background="@drawable/nova_row"
     android:clickable="true"
     android:focusable="true"
+    android:gravity="center_vertical"
     android:minHeight="@dimen/nova_button_height_large"
-    android:orientation="vertical"
+    android:orientation="horizontal"
     android:paddingStart="@dimen/nova_space_20"
     android:paddingTop="@dimen/nova_space_16"
     android:paddingEnd="@dimen/nova_space_20"
     android:paddingBottom="@dimen/nova_space_16">
 
-    <TextView
-        android:id="@+id/robot_address"
-        style="@style/NovaText.Address"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content" />
-
-    <TextView
-        android:id="@+id/robot_via"
-        style="@style/NovaText.Muted"
-        android:layout_width="match_parent"
+    <LinearLayout
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/nova_space_4" />
+        android:layout_weight="1"
+        android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/robot_detail"
-        style="@style/NovaText.Muted"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/nova_space_4" />
+        <TextView
+            android:id="@+id/robot_title"
+            style="@style/NovaText.Address"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/robot_detail"
+            style="@style/NovaText.Muted"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/nova_space_4" />
+
+        <TextView
+            android:id="@+id/robot_dev"
+            style="@style/NovaText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/nova_space_4"
+            android:text="@string/dev_mark"
+            android:textColor="@color/nova_primary_light"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/robot_mode"
         style="@style/NovaText"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/nova_space_4" />
+        android:layout_marginStart="@dimen/nova_space_16" />
+
+    <Button
+        android:id="@+id/robot_forget"
+        style="@style/NovaButton.Secondary"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/nova_space_16"
+        android:text="@string/row_forget" />
 </LinearLayout>

@@ -21,10 +21,12 @@ final class WebSession {
     private Thread thread;
     private volatile boolean running;
     private String word;
-    private String robotIp;
+    private volatile String robotIp;
+    private volatile boolean reopen;
+    private final Object wake = new Object();
     private int session;
     private int commandCounter;
-    private DiscoveryScanner.SocketHook hook;
+    private volatile DiscoveryScanner.SocketHook hook;
 
     static WebSession get() {
         return INSTANCE;
@@ -50,32 +52,53 @@ final class WebSession {
             @Override
             public void run() {
                 DatagramSocket socket = null;
+                InetAddress addr = null;
+                String addrFor = null;
                 try {
-                    InetAddress addr = InetAddress.getByName(ip);
                     byte[] hello = WebSessionCodec.pack(WebSessionCodec.HELLO, session, w, headMode);
                     while (running) {
                         try {
+                            // The robot's address can change while the session lives (retarget): the same
+                            // session id and word keep going to the new address.
+                            String cur = robotIp;
+                            if (cur != null && !cur.equals(addrFor)) {
+                                addr = InetAddress.getByName(cur);
+                                addrFor = cur;
+                            }
+                            if (reopen && socket != null) {
+                                socket.close();
+                                socket = null;
+                            }
+                            reopen = false;
                             if (socket == null) {
                                 socket = new DatagramSocket();
-                                if (hook != null) hook.configure(socket);
+                                DiscoveryScanner.SocketHook h = WebSession.this.hook;
+                                if (h != null) h.configure(socket);
                             }
-                            socket.send(new DatagramPacket(hello, hello.length, addr, WebSessionCodec.DEFAULT_PORT));
+                            if (addr != null) {
+                                socket.send(new DatagramPacket(hello, hello.length, addr, WebSessionCodec.DEFAULT_PORT));
+                            }
                         } catch (java.io.IOException e) {
                             // After sleep or a Wi-Fi reconnect the old socket is dead for good:
-                            // drop it and open a new one next second.
+                            // drop it and open a new one next round. No goodbye: the session goes on.
                             if (socket != null) socket.close();
                             socket = null;
                         }
-                        try {
-                            Thread.sleep(1000);
-                        } catch (InterruptedException e) {
-                            break;
+                        synchronized (wake) {
+                            if (!reopen && running) {
+                                try {
+                                    wake.wait(1000);
+                                } catch (InterruptedException e) {
+                                    break;
+                                }
+                            }
                         }
                     }
                     if (socket == null) {
                         socket = new DatagramSocket();
                         if (hook != null) hook.configure(socket);
                     }
+                    if (addr == null) addr = InetAddress.getByName(ip);
                     byte[] bye = WebSessionCodec.pack(WebSessionCodec.BYE, session, w);
                     for (int i = 0; i < 3; i++) {
                         socket.send(new DatagramPacket(bye, bye.length, addr, WebSessionCodec.DEFAULT_PORT));
@@ -92,6 +115,31 @@ final class WebSession {
         thread.start();
         Log.i(TAG, "web session: started");
         return w;
+    }
+
+    /** The same robot now answers at another address: carry on there with the same session id and word. */
+    synchronized void retarget(String newIp, DiscoveryScanner.SocketHook newHook) {
+        if (thread == null || !NetUtil.isIpv4Literal(newIp)) return;
+        robotIp = newIp;
+        if (newHook != null) hook = newHook;
+        reopen = true;
+        synchronized (wake) {
+            wake.notifyAll();
+        }
+    }
+
+    /** The network changed: close the socket and open a new one on the current Wi-Fi network. */
+    synchronized void reopenSockets(DiscoveryScanner.SocketHook newHook) {
+        if (thread == null) return;
+        if (newHook != null) hook = newHook;
+        reopen = true;
+        synchronized (wake) {
+            wake.notifyAll();
+        }
+    }
+
+    synchronized String robotIp() {
+        return robotIp;
     }
 
     /**
@@ -134,6 +182,9 @@ final class WebSession {
         Thread t = thread;
         if (t == null) return;
         running = false;
+        synchronized (wake) {
+            wake.notifyAll();
+        }
         t.interrupt();
         try {
             t.join(500);

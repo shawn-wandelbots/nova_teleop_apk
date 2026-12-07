@@ -125,6 +125,10 @@ bool config_set(Config& c, const std::string& key, const std::string& raw, std::
         // Used by the setup screen only (sent to the robot in the session hello).
         if (value != "operator" && value != "hands" && value != "locked")
             return fail(err, "head_control must be operator, hands or locked: " + value);
+    } else if (key == "head_tilt") {
+        // Used by the setup screen only: the tilt (degrees) of the robot's head in "set position" mode.
+        long v;
+        if (!parse_int(value, &v) || v < -30 || v > 60) return fail(err, "head_tilt must be -30..60: " + value);
     } else {
         return fail(err, "unknown key: " + key);
     }

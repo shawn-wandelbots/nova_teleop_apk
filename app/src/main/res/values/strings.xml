@@ -62,7 +62,7 @@
     <string name="label_head">Robot head</string>
     <string name="head_operator">Follows my head</string>
     <string name="head_hands">Follows the hands</string>
-    <string name="head_locked">Locked, looking straight ahead</string>
+    <string name="head_locked">Set position (same view every time)</string>
     <string name="return_hint">While teleoperating: hold the menu button on the left controller for one second to send the robot back to its start position.</string>
     <string name="label_passthrough">Passthrough mode</string>
     <string name="passthrough_auto">auto</string>
@@ -72,6 +72,35 @@
     <string name="label_discovery_port">Discovery port</string>
     <string name="error_discovery_port_invalid">Discovery port must be 1024 to 65535 and not one of the robot\'s own teleop ports.</string>
     <string name="notice_adb_conf">An adb config file (nova_teleop.conf) is present. Values on this screen take precedence when you start here; its other keys still apply.</string>
+
+    <!-- Robot list -->
+    <string name="section_robots">Robots</string>
+    <string name="button_add_robot">Add robot</string>
+    <string name="button_search_again">Search again</string>
+    <string name="button_cancel">Cancel</string>
+    <string name="section_add">Add robot</string>
+    <string name="mode_address">Address</string>
+    <string name="mode_url">URL</string>
+    <string name="hint_url">robot.example.com</string>
+    <string name="button_add_confirm">Add and use</string>
+    <string name="error_url_invalid">Not a valid URL or host name. Example: robot.example.com</string>
+    <string name="error_url_unresolved">Could not find %1$s on this network.</string>
+    <string name="error_part_invalid">Each box takes a number from 0 to 255.</string>
+    <string name="list_searching">Searching every few seconds</string>
+    <string name="list_none_found">No robot found yet. The headset and the robot must be on the same Wi-Fi. Press Search again, or Add robot.</string>
+    <string name="list_found_now">Found now</string>
+    <string name="list_seen_before">Connected before, not found now</string>
+    <string name="row_last_used">last used</string>
+    <string name="row_forget">Forget</string>
+    <string name="row_select_hint">Select a robot first.</string>
+    <string name="mode_test">test</string>
+    <string name="mode_live">live</string>
+    <string name="dev_mark">DEV: no robot connected</string>
+    <string name="settings_show">Settings ▸</string>
+    <string name="settings_hide">Settings ▾</string>
+    <string name="settings_move_down">Move down</string>
+    <string name="settings_move_up">Move up</string>
+    <string name="tilt_hint">0° looks straight ahead, more looks down. The tilt is stored on the headset and sent once the robot software supports it.</string>
 
     <!-- Start -->
     <string name="button_start">Start teleop</string>

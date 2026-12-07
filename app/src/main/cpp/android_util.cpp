@@ -85,3 +85,28 @@ bool call_activity_void(android_app* app, const char* name) {
     env->CallVoidMethod(app->activity->clazz, m);
     return !clear_exception(env);
 }
+
+bool call_activity_pointer(android_app* app, int panel, float u, float v, bool trigger, bool interactive) {
+    JNIEnv* env = nullptr;
+    if (!app || app->activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK || !env) return false;
+    jclass cls = env->GetObjectClass(app->activity->clazz);
+    jmethodID m = cls ? env->GetMethodID(cls, "onPointer", "(IFFZZ)V") : nullptr;
+    if (clear_exception(env) || !m) return false;
+    env->CallVoidMethod(app->activity->clazz, m, (jint)panel, (jfloat)u, (jfloat)v, (jboolean)trigger,
+                        (jboolean)interactive);
+    return !clear_exception(env);
+}
+
+bool call_activity_stats(android_app* app, const float* values, int count) {
+    JNIEnv* env = nullptr;
+    if (!app || app->activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK || !env) return false;
+    jclass cls = env->GetObjectClass(app->activity->clazz);
+    jmethodID m = cls ? env->GetMethodID(cls, "onStats", "([F)V") : nullptr;
+    if (clear_exception(env) || !m) return false;
+    jfloatArray arr = env->NewFloatArray(count);
+    if (!arr) return false;
+    env->SetFloatArrayRegion(arr, 0, count, values);
+    env->CallVoidMethod(app->activity->clazz, m, arr);
+    env->DeleteLocalRef(arr);
+    return !clear_exception(env);
+}

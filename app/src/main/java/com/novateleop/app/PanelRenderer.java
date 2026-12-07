@@ -1,0 +1,495 @@
+package com.novateleop.app;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.SystemClock;
+
+import com.novateleop.discovery.PanelLogic;
+
+import java.nio.ByteBuffer;
+import java.util.Locale;
+
+/**
+ * Draws the in-headset panels (Zero Gravity dark style) into bitmaps and hands them to the native
+ * code, which shows them as quad layers over passthrough. Also decides what the controller ray means:
+ * the ray and trigger operate the panels only while both grips are released ({@link PanelLogic}).
+ *
+ * Panels sit low or at the sides, never in the middle of the view:
+ *   0 status (low left)   1 session (above it)   2 tools: Home arms / Help / Leave (low right, pointer)
+ *   3 help (right)        4 ask / leaving bar (above the tools, pointer)   5 DEV readout (left, dev mode only)
+ */
+final class PanelRenderer {
+    static final int STATUS = 0, SESSION = 1, TOOLS = 2, HELP = 3, ASK = 4, DEV = 5;
+    private static final float Z = -1.2f;
+
+    /** What the panel needs to know, set by TeleopActivity. */
+    static final class Info {
+        String robotLabel = "";
+        boolean dev;
+    }
+
+    private static final class Spec {
+        final int id, w, h;
+        final float x, y, width;
+        final boolean pointer;
+        Bitmap bmp;
+        Canvas canvas;
+        ByteBuffer buf;
+
+        Spec(int id, int w, int h, float x, float y, float width, boolean pointer) {
+            this.id = id;
+            this.w = w;
+            this.h = h;
+            this.x = x;
+            this.y = y;
+            this.width = width;
+            this.pointer = pointer;
+        }
+    }
+
+    private final Context ctx;
+    private final Info info;
+    private final HandlerThread thread = new HandlerThread("nova-panels");
+    private Handler handler;
+    private final Spec[] specs = {
+            new Spec(STATUS, 600, 170, -0.40f, -0.50f, 0.45f, false),
+            new Spec(SESSION, 600, 170, -0.40f, -0.31f, 0.45f, false),
+            new Spec(TOOLS, 600, 120, 0.40f, -0.50f, 0.45f, true),
+            new Spec(HELP, 700, 470, 0.52f, 0.02f, 0.50f, false),
+            new Spec(ASK, 600, 190, 0.40f, -0.33f, 0.45f, true),
+            new Spec(DEV, 600, 380, -0.56f, 0.12f, 0.45f, false),
+    };
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final int cSurface, cText, cMuted, cPrimary, cPrimaryLight, cDivider, cSuccess, cWarning, cError, cTertiary, cTonal;
+    private Typeface face;
+
+    // state, read and written under 'this'
+    private volatile boolean running;
+    private float fps;
+    private int body;                  // 0 no body data (placeholder), 1 real, 2 frozen
+    private boolean sending;
+    private float lTrig, rTrig, lGrip, rGrip, lx, ly, rx, ry;
+    private int buttons;
+    private long sentTotal, sendErrors, linkReopens;
+    private int fatalCode;
+    private int ptrPanel = -1;
+    private float ptrU, ptrV;
+    private boolean ptrTrigger, ptrInteractive = true, lastTrigger;
+    private String link = "connected";
+    private String word = "";
+    private long helpUntil;
+    private boolean helpOn;
+    private long leavingSince = -1;
+    private long noteUntil;
+    private String note = "";
+    private final PanelLogic.HoldToLeave hold = new PanelLogic.HoldToLeave();
+    private final PanelLogic.HomeConfirm home = new PanelLogic.HomeConfirm();
+    private final PanelLogic.SessionTracker session = new PanelLogic.SessionTracker();
+    private float holdProgress;
+    private boolean dirty = true;
+    private Runnable onLeave;
+    private Runnable onHome;
+
+    PanelRenderer(Context ctx, Info info) {
+        this.ctx = ctx;
+        this.info = info;
+        cSurface = ctx.getColor(R.color.nova_surface);
+        cText = ctx.getColor(R.color.nova_text);
+        cMuted = ctx.getColor(R.color.nova_text_muted);
+        cPrimary = ctx.getColor(R.color.nova_primary);
+        cPrimaryLight = ctx.getColor(R.color.nova_primary_light);
+        cDivider = ctx.getColor(R.color.nova_input_border);
+        cSuccess = ctx.getColor(R.color.nova_success);
+        cWarning = ctx.getColor(R.color.nova_warning);
+        cError = ctx.getColor(R.color.nova_error);
+        cTertiary = ctx.getColor(R.color.nova_tertiary);
+        cTonal = ctx.getColor(R.color.nova_secondary_tonal);
+        try {
+            face = ctx.getResources().getFont(R.font.inter_variable);
+        } catch (RuntimeException e) {
+            face = Typeface.DEFAULT;
+        }
+        text.setTypeface(face);
+    }
+
+    void setActions(Runnable onLeave, Runnable onHome) {
+        this.onLeave = onLeave;
+        this.onHome = onHome;
+    }
+
+    void start() {
+        thread.start();
+        handler = new Handler(thread.getLooper());
+        running = true;
+        helpOn = true;
+        helpUntil = SystemClock.elapsedRealtime() + 15000;     // shown at entry, then hidden
+        handler.post(frame);
+    }
+
+    void stop() {
+        running = false;
+        if (handler != null) handler.removeCallbacksAndMessages(null);
+        thread.quitSafely();
+    }
+
+    // ---- input from native ---------------------------------------------------------------------
+
+    synchronized void onPointer(int panel, float u, float v, boolean trigger, boolean interactive) {
+        ptrPanel = panel;
+        ptrU = u;
+        ptrV = v;
+        ptrTrigger = trigger;
+        ptrInteractive = interactive;
+        dirty = true;
+    }
+
+    synchronized void onStats(float[] a) {
+        if (a == null || a.length < 16) return;
+        fps = a[0];
+        sending = a[1] > 0.5f;
+        body = (int) a[2];
+        lTrig = a[3];
+        rTrig = a[4];
+        lGrip = a[5];
+        rGrip = a[6];
+        buttons = (int) a[7];
+        lx = a[8];
+        ly = a[9];
+        rx = a[10];
+        ry = a[11];
+        sentTotal = (long) a[12];
+        sendErrors = (long) a[13];
+        fatalCode = (int) a[14];
+        linkReopens = (long) a[15];
+        session.update(buttons, PanelLogic.interactive(lGrip, rGrip));
+        dirty = true;
+    }
+
+    synchronized void setLink(String state, String word) {
+        if (!state.equals(link) || !word.equals(this.word)) dirty = true;
+        link = state;
+        this.word = word == null ? "" : word;
+    }
+
+    synchronized long sendErrors() {
+        return sendErrors;
+    }
+
+    synchronized void showNote(String n, long ms) {
+        note = n;
+        noteUntil = SystemClock.elapsedRealtime() + ms;
+        dirty = true;
+    }
+
+    synchronized boolean leaving() {
+        return leavingSince >= 0;
+    }
+
+    // ---- per tick --------------------------------------------------------------------------------
+
+    private final Runnable frame = new Runnable() {
+        @Override
+        public void run() {
+            if (!running) return;
+            boolean leave = false, goHome = false;
+            synchronized (PanelRenderer.this) {
+                long now = SystemClock.elapsedRealtime();
+                boolean interactive = PanelLogic.interactive(lGrip, rGrip);
+                boolean tools = ptrPanel == TOOLS && ptrInteractive;
+                int hov = tools ? toolButtonAt(ptrU, ptrV) : -1;
+                boolean trigEdge = ptrTrigger && !lastTrigger;
+                lastTrigger = ptrTrigger;
+                // hold to leave
+                if (leavingSince < 0) {
+                    float before = holdProgress;
+                    holdProgress = hold.update(now, hov == 2, ptrTrigger, interactive);
+                    if (hold.fired()) {
+                        leavingSince = now;
+                        leave = true;
+                    }
+                    if (before != holdProgress) dirty = true;
+                }
+                if (leavingSince < 0 && trigEdge && ptrInteractive) {
+                    if (hov == 0) {
+                        home.pressHomeButton(now);
+                    } else if (hov == 1) {
+                        helpOn = !helpOn;
+                        helpUntil = helpOn ? now + 20000 : 0;
+                    } else if (ptrPanel == ASK) {
+                        int b = askButtonAt(ptrU, ptrV);
+                        if (b == 0 && home.pressConfirm(now)) {
+                            goHome = true;
+                            session.homeWasSent();
+                            note = "Arms sent home";
+                            noteUntil = now + 4000;
+                        } else if (b == 1) {
+                            home.cancel();
+                        }
+                    }
+                    dirty = true;
+                }
+                if (helpOn && helpUntil > 0 && now > helpUntil) {
+                    helpOn = false;
+                    dirty = true;
+                }
+                if (note.length() > 0 && now > noteUntil) {
+                    note = "";
+                    dirty = true;
+                }
+                if (home.asking(now) || leavingSince >= 0) dirty = true;
+            }
+            if (goHome && onHome != null) onHome.run();
+            if (leave && onLeave != null) onLeave.run();
+            boolean d;
+            synchronized (PanelRenderer.this) {
+                d = dirty;
+                dirty = false;
+            }
+            if (d) drawAll();
+            handler.postDelayed(this, 100);
+        }
+    };
+
+    // button rectangles, in panel pixels (TOOLS 600x120, ASK 600x190)
+    private static final RectF[] TOOL_BTN = {new RectF(16, 20, 226, 100), new RectF(236, 20, 366, 100), new RectF(376, 20, 584, 100)};
+    private static final RectF[] ASK_BTN = {new RectF(16, 100, 296, 176), new RectF(304, 100, 584, 176)};
+
+    private static int toolButtonAt(float u, float v) {
+        for (int i = 0; i < TOOL_BTN.length; i++) {
+            if (TOOL_BTN[i].contains(u * 600, v * 120)) return i;
+        }
+        return -1;
+    }
+
+    private static int askButtonAt(float u, float v) {
+        for (int i = 0; i < ASK_BTN.length; i++) {
+            if (ASK_BTN[i].contains(u * 600, v * 190)) return i;
+        }
+        return -1;
+    }
+
+    // ---- drawing ---------------------------------------------------------------------------------
+
+    private void drawAll() {
+        long now = SystemClock.elapsedRealtime();
+        boolean asking, leaving;
+        synchronized (this) {
+            asking = home.asking(now);
+            leaving = leavingSince >= 0;
+        }
+        for (Spec s : specs) {
+            boolean visible = true;
+            if (s.id == HELP) visible = helpOn;
+            if (s.id == DEV) visible = info.dev;
+            if (s.id == ASK) visible = asking || leaving || note.length() > 0;
+            if (s.bmp == null) {
+                s.bmp = Bitmap.createBitmap(s.w, s.h, Bitmap.Config.ARGB_8888);
+                s.canvas = new Canvas(s.bmp);
+                s.buf = ByteBuffer.allocateDirect(s.w * s.h * 4);
+            }
+            if (visible) {
+                s.bmp.eraseColor(Color.TRANSPARENT);
+                synchronized (this) {
+                    switch (s.id) {
+                        case STATUS: drawStatus(s); break;
+                        case SESSION: drawSession(s); break;
+                        case TOOLS: drawTools(s); break;
+                        case HELP: drawHelp(s); break;
+                        case ASK: drawAsk(s, asking, leaving); break;
+                        case DEV: drawDev(s); break;
+                        default: break;
+                    }
+                    drawCursor(s);
+                }
+                s.buf.rewind();
+                s.bmp.copyPixelsToBuffer(s.buf);
+                s.buf.rewind();
+            }
+            TeleopActivity.nativeSetPanel(s.id, s.w, s.h, visible ? s.buf : null, s.x, s.y, Z, s.width, visible,
+                    s.pointer && visible);
+        }
+    }
+
+    private void card(Canvas c, int w, int h) {
+        fill.setStyle(Paint.Style.FILL);
+        fill.setColor((cSurface & 0x00FFFFFF) | 0xE8000000);       // dark, nearly opaque: readable on any background
+        c.drawRoundRect(new RectF(2, 2, w - 2, h - 2), 26, 26, fill);
+        fill.setStyle(Paint.Style.STROKE);
+        fill.setStrokeWidth(2);
+        fill.setColor(cDivider);
+        c.drawRoundRect(new RectF(2, 2, w - 2, h - 2), 26, 26, fill);
+        fill.setStyle(Paint.Style.FILL);
+    }
+
+    private void label(Canvas c, String s, float x, float y, float size, int color, boolean bold) {
+        text.setTextSize(size);
+        text.setColor(color);
+        text.setFakeBoldText(bold);
+        c.drawText(s, x, y, text);
+    }
+
+    private float chip(Canvas c, String s, float x, float y, int color) {
+        text.setTextSize(28);
+        text.setFakeBoldText(false);
+        float w = text.measureText(s) + 28;
+        fill.setColor((color & 0x00FFFFFF) | 0x40000000);
+        c.drawRoundRect(new RectF(x, y - 32, x + w, y + 10), 21, 21, fill);
+        text.setColor(color);
+        c.drawText(s, x + 14, y, text);
+        return x + w + 10;
+    }
+
+    private void drawStatus(Spec s) {
+        Canvas c = s.canvas;
+        card(c, s.w, s.h);
+        label(c, info.robotLabel, 24, 50, 32, cText, true);
+        if (info.dev) {
+            float w = 110;
+            fill.setColor(0x55000000 | (cPrimaryLight & 0xFFFFFF));
+            c.drawRoundRect(new RectF(s.w - w - 24, 16, s.w - 24, 62), 22, 22, fill);
+            label(c, "DEV", s.w - w - 24 + 28, 51, 30, cText, true);
+        }
+        float x = 24;
+        boolean searching = link.startsWith("searching");
+        x = chip(c, link, x, 112, searching ? cWarning : cSuccess);
+        x = chip(c, String.format(Locale.US, "%.0f fps", fps), x, 112, cMuted);
+        String b = body == 1 ? "tracking: real" : body == 2 ? "tracking: frozen" : "tracking: placeholder";
+        // second line
+        float x2 = 24;
+        x2 = chip(c, b, x2, 156, body == 1 ? cSuccess : body == 2 ? cError : cWarning);
+        if (!word.isEmpty()) chip(c, "page word " + word, x2, 156, cTertiary);
+    }
+
+    private void drawSession(Spec s) {
+        Canvas c = s.canvas;
+        card(c, s.w, s.h);
+        label(c, "Session, from the buttons of this app", 24, 44, 24, cMuted, false);
+        label(c, session.line(), 24, 90, 32, cText, true);
+        label(c, "The robot does not report back: calibration and", 24, 128, 22, cMuted, false);
+        label(c, "its own state are not known here.", 24, 156, 22, cMuted, false);
+    }
+
+    private void drawTools(Spec s) {
+        Canvas c = s.canvas;
+        card(c, s.w, s.h);
+        int hov = ptrPanel == TOOLS && ptrInteractive ? toolButtonAt(ptrU, ptrV) : -1;
+        String[] names = {"Arms home", "Help", "Leave"};
+        for (int i = 0; i < 3; i++) {
+            RectF r = TOOL_BTN[i];
+            fill.setColor(hov == i ? cPrimary : cTonal);
+            c.drawRoundRect(r, 16, 16, fill);
+            if (i == 2 && holdProgress > 0f) {
+                fill.setColor(cPrimary);
+                c.drawRoundRect(new RectF(r.left, r.top, r.left + (r.width() * holdProgress), r.bottom), 16, 16, fill);
+            }
+            text.setTextSize(30);
+            text.setFakeBoldText(true);
+            text.setColor(cText);
+            float tw = text.measureText(names[i]);
+            c.drawText(names[i], r.centerX() - tw / 2, r.centerY() + 11, text);
+        }
+    }
+
+    private void drawHelp(Spec s) {
+        Canvas c = s.canvas;
+        card(c, s.w, s.h);
+        label(c, "Controls", 28, 56, 36, cText, true);
+        String[] lines = {
+                "X + Y + A + B together, then release",
+                "   calibrate (stand in the robot's pose)",
+                "Hold both grips",
+                "   the arms follow you; let go to pause",
+                "Index trigger: close the hand",
+                "Y + left trigger, B + right trigger",
+                "   next hand gesture",
+                "Left menu button held 1 s",
+                "   arms back to the start position",
+                "Leave: point at Leave, hold trigger 2 s",
+                "   (only with both grips released)",
+        };
+        float y = 100;
+        for (String l : lines) {
+            boolean sub = l.startsWith("   ");
+            label(c, sub ? l.trim() : l, sub ? 52 : 28, y, 26, sub ? cMuted : cText, false);
+            y += 33;
+        }
+    }
+
+    private void drawAsk(Spec s, boolean asking, boolean leaving) {
+        Canvas c = s.canvas;
+        card(c, s.w, s.h);
+        if (leaving) {
+            label(c, "Leaving…", 28, 70, 40, cText, true);
+            label(c, "Sending goodbye, then back to setup.", 28, 120, 26, cMuted, false);
+            return;
+        }
+        if (asking) {
+            label(c, "Send the arms home?", 28, 64, 36, cText, true);
+            label(c, "The robot returns to its start position.", 28, 96, 22, cMuted, false);
+            int hov = ptrPanel == ASK && ptrInteractive ? askButtonAt(ptrU, ptrV) : -1;
+            String[] names = {"Send home", "Cancel"};
+            for (int i = 0; i < 2; i++) {
+                RectF r = ASK_BTN[i];
+                fill.setColor(hov == i ? cPrimary : (i == 0 ? ((cPrimary & 0x00FFFFFF) | 0xB0000000) : cTonal));
+                c.drawRoundRect(r, 16, 16, fill);
+                text.setTextSize(30);
+                text.setFakeBoldText(true);
+                text.setColor(cText);
+                float tw = text.measureText(names[i]);
+                c.drawText(names[i], r.centerX() - tw / 2, r.centerY() + 11, text);
+            }
+            return;
+        }
+        label(c, note, 28, 100, 36, cText, true);
+    }
+
+    private void drawDev(Spec s) {
+        Canvas c = s.canvas;
+        card(c, s.w, s.h);
+        label(c, "DEV: no robot connected", 24, 50, 32, cPrimaryLight, true);
+        text.setTypeface(Typeface.MONOSPACE);
+        String[] lines = {
+                String.format(Locale.US, "frame loop  %5.1f fps  sending %s", fps, sending ? "yes" : "no"),
+                String.format(Locale.US, "datagrams   %d   errors %d   reopens %d", sentTotal, sendErrors, linkReopens),
+                String.format(Locale.US, "triggers    L %.2f   R %.2f", lTrig, rTrig),
+                String.format(Locale.US, "grips       L %.2f   R %.2f", lGrip, rGrip),
+                String.format(Locale.US, "sticks      L %+.1f %+.1f  R %+.1f %+.1f", lx, ly, rx, ry),
+                "buttons     " + buttonNames(),
+                "tracking    " + (body == 1 ? "real body" : body == 2 ? "frozen, restarting" : "no body (placeholder)"),
+                "link        " + link,
+                fatalCode == 1 ? "ERROR latched: sending stopped" : fatalCode == 2 ? "CONFIG error: not sending" : "",
+        };
+        float y = 96;
+        for (String l : lines) {
+            label(c, l, 24, y, 23, cText, false);
+            y += 32;
+        }
+        text.setTypeface(face);
+    }
+
+    private String buttonNames() {
+        String[] n = {"X", "Y", "A", "B", "Lclick", "Rclick", "Lmenu", "Rmenu"};
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n.length; i++) {
+            if ((buttons & (1 << i)) != 0) sb.append(n[i]).append(' ');
+        }
+        return sb.length() == 0 ? "-" : sb.toString();
+    }
+
+    private void drawCursor(Spec s) {
+        if (!s.pointer || ptrPanel != s.id || !ptrInteractive) return;
+        fill.setStyle(Paint.Style.STROKE);
+        fill.setStrokeWidth(5);
+        fill.setColor(ptrTrigger ? cText : cPrimaryLight);
+        s.canvas.drawCircle(ptrU * s.w, ptrV * s.h, 12, fill);
+        fill.setStyle(Paint.Style.FILL);
+    }
+}

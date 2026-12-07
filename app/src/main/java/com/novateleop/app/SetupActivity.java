@@ -2,9 +2,10 @@ package com.novateleop.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.DialogInterface;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -14,6 +15,7 @@ import android.text.TextWatcher;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
@@ -22,8 +24,10 @@ import android.widget.RadioGroup;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import com.novateleop.discovery.AddressEntry;
 import com.novateleop.discovery.BridgeInfo;
 import com.novateleop.discovery.DiscoveryScanner;
+import com.novateleop.discovery.KnownRobots;
 import com.novateleop.discovery.NetUtil;
 import com.novateleop.discovery.RobotEntry;
 import com.novateleop.discovery.TeleopSettings;
@@ -31,6 +35,7 @@ import com.novateleop.discovery.WebSessionCodec;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -38,9 +43,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 
 /**
- * Setup panel (plain 2D activity, the app's launcher entry): robot address and port, "Find
- * robots", a connection check, a few advanced settings, and the button that starts the
- * immersive teleop activity.
+ * Setup panel (plain 2D activity, the app's launcher entry). The network search is the main way to
+ * choose a robot: the list shows what answers now and the robots connected before (recognised by
+ * model + robot id, not by address). "Add robot" takes four number boxes (the dots are implied, as
+ * PICO's number pad has no "." key) or a URL. Settings fold away or move to the end of the page.
  *
  * This screen only asks the network who is there. It never sends tracking data, and nothing it
  * finds starts teleop: that takes the operator pressing "Start teleop".
@@ -49,19 +55,31 @@ public class SetupActivity extends Activity {
     private static final String TAG = "nova_teleop";
     private static final String IMMERSIVE_CATEGORY = "org.khronos.openxr.intent.category.IMMERSIVE_HMD";
     private static final String ADB_CONF_NAME = "nova_teleop.conf";
-    private static final String STATE_ADVANCED = "advanced_open";
+    private static final long SEARCH_EVERY_MS = 4000;
+    private static final String PREFS = "ui";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private ExecutorService worker;
     private boolean destroyed;
+    private boolean resumed;
     private int scanGeneration;
-    private int checkGeneration;
     private boolean scanning;
 
-    private EditText inputAddress;
-    private EditText inputPort;
+    private TeleopSettings settings = new TeleopSettings();
+    private List<KnownRobots.Saved> saved = new ArrayList<KnownRobots.Saved>();
+    private String lastKey = "";
+    private String selectedKey = "";
+    private final List<KnownRobots.BridgeAt> found = new ArrayList<KnownRobots.BridgeAt>();
+    private List<KnownRobots.Row> rows = new ArrayList<KnownRobots.Row>();
+    private boolean urlMode;
+    private boolean settingsOpen;
+    private boolean settingsBottom;
+    private boolean userChoseRow;
+
     private EditText inputRate;
     private EditText inputDiscoveryPort;
+    private EditText[] part = new EditText[4];
+    private EditText inputUrl;
     private RadioGroup groupPassthrough;
     private RadioGroup groupHead;
     private Switch switchKeepRunning;
@@ -72,23 +90,31 @@ public class SetupActivity extends Activity {
     private TextView textHeadset;
     private TextView textFindStatus;
     private TextView textEmptyHint;
-    private View emptyState;
-    private View advanced;
-    private Button buttonAdvanced;
+    private TextView textTilt;
+    private View cardAdd;
+    private View cardSettings;
+    private View settingsBody;
+    private View tiltRow;
+    private View tiltHint;
     private Button buttonFind;
-    private Button buttonCheck;
+    private Button buttonFold;
+    private Button buttonMove;
     private LinearLayout listRobots;
+    private LinearLayout column;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_setup);
-        worker = Executors.newFixedThreadPool(2);     // a scan and a connection check may overlap
+        worker = Executors.newFixedThreadPool(2);
 
-        inputAddress = findViewById(R.id.input_address);
-        inputPort = findViewById(R.id.input_port);
         inputRate = findViewById(R.id.input_rate);
         inputDiscoveryPort = findViewById(R.id.input_discovery_port);
+        part[0] = findViewById(R.id.part_1);
+        part[1] = findViewById(R.id.part_2);
+        part[2] = findViewById(R.id.part_3);
+        part[3] = findViewById(R.id.part_4);
+        inputUrl = findViewById(R.id.input_url);
         groupPassthrough = findViewById(R.id.group_passthrough);
         groupHead = findViewById(R.id.group_head);
         switchKeepRunning = findViewById(R.id.switch_keep_running);
@@ -99,20 +125,31 @@ public class SetupActivity extends Activity {
         textHeadset = findViewById(R.id.text_headset);
         textFindStatus = findViewById(R.id.text_find_status);
         textEmptyHint = findViewById(R.id.text_empty_hint);
-        emptyState = findViewById(R.id.empty_state);
-        advanced = findViewById(R.id.advanced);
-        buttonAdvanced = findViewById(R.id.button_advanced);
+        textTilt = findViewById(R.id.text_tilt);
+        cardAdd = findViewById(R.id.card_add);
+        cardSettings = findViewById(R.id.card_settings);
+        settingsBody = findViewById(R.id.settings_body);
+        tiltRow = findViewById(R.id.tilt_row);
+        tiltHint = findViewById(R.id.text_tilt_hint);
         buttonFind = findViewById(R.id.button_find);
-        buttonCheck = findViewById(R.id.button_check);
+        buttonFold = findViewById(R.id.button_settings_fold);
+        buttonMove = findViewById(R.id.button_settings_move);
         listRobots = findViewById(R.id.list_robots);
+        column = findViewById(R.id.column);
 
-        if (savedInstanceState == null) {
-            showSettings(TeleopSettings.load(settingsFile()));   // the last used values
-        } else {
-            setAdvancedOpen(savedInstanceState.getBoolean(STATE_ADVANCED, false));
-        }
+        settings = TeleopSettings.load(settingsFile());
+        String robotsText = KnownRobots.readFile(robotsFile());
+        saved = KnownRobots.savedFromText(robotsText);
+        lastKey = KnownRobots.lastKeyFromText(robotsText);
+        selectedKey = lastKey;
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        settingsOpen = sp.getBoolean("settings_open", false);
+        settingsBottom = sp.getBoolean("settings_bottom", false);
+        showSettings();
+        applySettingsLayout();
+        refreshList();
 
-        TextWatcher clearErrors = new TextWatcher() {
+        TextWatcher clear = new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
 
@@ -124,31 +161,104 @@ public class SetupActivity extends Activity {
                 hide(textAddressError);
                 hide(textAdvancedError);
                 hide(textStartError);
-                checkGeneration++;              // a result for the old address no longer applies
-                textCheck.setText("");
             }
         };
-        inputAddress.addTextChangedListener(clearErrors);
-        inputPort.addTextChangedListener(clearErrors);
-        inputRate.addTextChangedListener(clearErrors);
-        inputDiscoveryPort.addTextChangedListener(clearErrors);
+        inputRate.addTextChangedListener(clear);
+        inputDiscoveryPort.addTextChangedListener(clear);
+        inputUrl.addTextChangedListener(clear);
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            part[i].addTextChangedListener(clear);
+            // PICO's number pad has no ".": the dots are implied, and a full box moves on to the next one.
+            part[i].addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
 
-        buttonAdvanced.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                setAdvancedOpen(advanced.getVisibility() != View.VISIBLE);
-            }
-        });
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                    String clean = AddressEntry.cleanPart(s.toString());
+                    if (!clean.equals(s.toString())) {
+                        s.replace(0, s.length(), clean);
+                        return;
+                    }
+                    if (idx < 3 && s.length() > 0 && part[idx].hasFocus() && AddressEntry.partComplete(clean)) {
+                        part[idx + 1].requestFocus();
+                    }
+                }
+            });
+        }
+
         buttonFind.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startScan();
+                startScan(true);
             }
         });
-        buttonCheck.setOnClickListener(new View.OnClickListener() {
+        findViewById(R.id.button_add).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startCheck();
+                openAdd(true);
+            }
+        });
+        findViewById(R.id.button_add_cancel).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openAdd(false);
+            }
+        });
+        findViewById(R.id.button_add_confirm).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                confirmAdd();
+            }
+        });
+        findViewById(R.id.button_mode_ip).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setUrlMode(false);
+            }
+        });
+        findViewById(R.id.button_mode_url).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setUrlMode(true);
+            }
+        });
+        buttonFold.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                settingsOpen = !settingsOpen;
+                saveUi();
+                applySettingsLayout();
+            }
+        });
+        buttonMove.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                settingsBottom = !settingsBottom;
+                saveUi();
+                applySettingsLayout();
+            }
+        });
+        groupHead.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(RadioGroup g, int id) {
+                updateTiltVisibility();
+            }
+        });
+        findViewById(R.id.button_tilt_minus).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setTilt(settings.headTiltDeg - 5);
+            }
+        });
+        findViewById(R.id.button_tilt_plus).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setTilt(settings.headTiltDeg + 5);
             }
         });
         findViewById(R.id.button_start).setOnClickListener(new View.OnClickListener() {
@@ -160,20 +270,21 @@ public class SetupActivity extends Activity {
 
         File adbConf = getExternalFilesDir(null) != null ? new File(getExternalFilesDir(null), ADB_CONF_NAME) : null;
         findViewById(R.id.text_adb_conf).setVisibility(adbConf != null && adbConf.isFile() ? View.VISIBLE : View.GONE);
-
-        if (savedInstanceState == null) startScan();    // one automatic scan when the screen opens
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         showHeadsetNetwork(WifiNet.find(this));
+        startScan(false);        // the search starts by itself and then repeats every few seconds
     }
 
     @Override
-    protected void onSaveInstanceState(Bundle outState) {
-        super.onSaveInstanceState(outState);
-        outState.putBoolean(STATE_ADVANCED, advanced.getVisibility() == View.VISIBLE);
+    protected void onPause() {
+        resumed = false;
+        main.removeCallbacks(repeat);
+        super.onPause();
     }
 
     @Override
@@ -188,31 +299,70 @@ public class SetupActivity extends Activity {
         return new File(getFilesDir(), TeleopSettings.FILE_NAME);
     }
 
+    private File robotsFile() {
+        return new File(getFilesDir(), KnownRobots.FILE_NAME);
+    }
+
+    private final Runnable repeat = new Runnable() {
+        @Override
+        public void run() {
+            if (resumed && !destroyed) startScan(false);
+        }
+    };
+
+    private void saveUi() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("settings_open", settingsOpen)
+                .putBoolean("settings_bottom", settingsBottom).apply();
+    }
+
+    private void saveRobots() {
+        try {
+            KnownRobots.writeFile(robotsFile(), KnownRobots.toText(saved, lastKey));
+        } catch (IOException e) {
+            Log.w(TAG, "setup: could not store the robot list: " + e);
+        }
+    }
+
     // ---------------------------------------------------------------------------------------
-    // Settings <-> widgets
+    // Settings card: fold, move, head
     // ---------------------------------------------------------------------------------------
 
-    private void showSettings(TeleopSettings s) {
-        inputAddress.setText(s.robotIp);
-        inputPort.setText(String.valueOf(s.robotPort));
-        inputRate.setText(String.valueOf(s.rateHz));
-        inputDiscoveryPort.setText(String.valueOf(s.discoveryPort));
+    private void applySettingsLayout() {
+        settingsBody.setVisibility(settingsOpen ? View.VISIBLE : View.GONE);
+        buttonFold.setText(settingsOpen ? R.string.settings_hide : R.string.settings_show);
+        buttonMove.setText(settingsBottom ? R.string.settings_move_up : R.string.settings_move_down);
+        column.removeView(cardSettings);
+        column.addView(cardSettings, settingsBottom ? column.getChildCount() : 0);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) cardSettings.getLayoutParams();
+        int gap = Math.round(16 * getResources().getDisplayMetrics().density);
+        lp.topMargin = settingsBottom ? gap : 0;
+        lp.bottomMargin = settingsBottom ? 0 : gap;
+        cardSettings.setLayoutParams(lp);
+    }
+
+    private void showSettings() {
+        inputRate.setText(String.valueOf(settings.rateHz));
+        inputDiscoveryPort.setText(String.valueOf(settings.discoveryPort));
         int id = R.id.radio_passthrough_auto;
-        if ("alpha_blend".equals(s.passthrough)) id = R.id.radio_passthrough_alpha_blend;
-        if ("fb".equals(s.passthrough)) id = R.id.radio_passthrough_fb;
+        if ("alpha_blend".equals(settings.passthrough)) id = R.id.radio_passthrough_alpha_blend;
+        if ("fb".equals(settings.passthrough)) id = R.id.radio_passthrough_fb;
         groupPassthrough.check(id);
-        switchKeepRunning.setChecked(s.keepRunningUnworn);
-        groupHead.check("hands".equals(s.headControl) ? R.id.radio_head_hands
-                : "locked".equals(s.headControl) ? R.id.radio_head_locked : R.id.radio_head_operator);
+        switchKeepRunning.setChecked(settings.keepRunningUnworn);
+        groupHead.check("hands".equals(settings.headControl) ? R.id.radio_head_hands
+                : "locked".equals(settings.headControl) ? R.id.radio_head_locked : R.id.radio_head_operator);
+        setTilt(settings.headTiltDeg);
+        updateTiltVisibility();
     }
 
-    private void setAdvancedOpen(boolean open) {
-        advanced.setVisibility(open ? View.VISIBLE : View.GONE);
-        buttonAdvanced.setText(open ? R.string.advanced_hide : R.string.advanced_show);
+    private void setTilt(int deg) {
+        settings.headTiltDeg = Math.max(TeleopSettings.MIN_TILT_DEG, Math.min(TeleopSettings.MAX_TILT_DEG, deg));
+        textTilt.setText(settings.headTiltDeg + "°");
     }
 
-    private static String text(EditText e) {
-        return e.getText().toString().trim();
+    private void updateTiltVisibility() {
+        boolean locked = groupHead.getCheckedRadioButtonId() == R.id.radio_head_locked;
+        tiltRow.setVisibility(locked ? View.VISIBLE : View.GONE);
+        tiltHint.setVisibility(locked ? View.VISIBLE : View.GONE);
     }
 
     private void show(TextView view, String message) {
@@ -224,47 +374,24 @@ public class SetupActivity extends Activity {
         view.setVisibility(View.GONE);
     }
 
-    /** The discovery port from the advanced section, or -1 (with the error shown). */
+    private static String text(EditText e) {
+        return e.getText().toString().trim();
+    }
+
     private int readDiscoveryPort() {
         int p = NetUtil.parsePort(text(inputDiscoveryPort));
         if (!TeleopSettings.validDiscoveryPort(p)) {
-            setAdvancedOpen(true);
+            settingsOpen = true;
+            applySettingsLayout();
             show(textAdvancedError, getString(R.string.error_discovery_port_invalid));
             return -1;
         }
         return p;
     }
 
-    /** The robot address, or null (with the error shown). */
-    private String readAddress() {
-        String ip = text(inputAddress);
-        if (ip.isEmpty()) {
-            show(textAddressError, getString(R.string.error_address_empty));
-            return null;
-        }
-        if (!NetUtil.isIpv4Literal(ip)) {
-            show(textAddressError, getString(R.string.error_address_invalid));
-            return null;
-        }
-        return ip;
-    }
-
-    /** Everything on the screen as settings, or null (with the first error shown). */
+    /** The settings card as settings (robot fields are filled in by the caller), or null with the error shown. */
     private TeleopSettings readSettings() {
         TeleopSettings s = new TeleopSettings();
-        String ip = readAddress();
-        if (ip == null) return null;
-        s.robotIp = ip;
-        int port = NetUtil.parsePort(text(inputPort));
-        if (port < 0) {
-            show(textAddressError, getString(R.string.error_port_invalid));
-            return null;
-        }
-        if (NetUtil.portForbidden(port)) {
-            show(textAddressError, getString(R.string.error_port_forbidden, port));
-            return null;
-        }
-        s.robotPort = port;
         int rate = -1;
         try {
             rate = Integer.parseInt(text(inputRate));
@@ -272,7 +399,8 @@ public class SetupActivity extends Activity {
             // reported below
         }
         if (rate < TeleopSettings.MIN_RATE_HZ || rate > TeleopSettings.MAX_RATE_HZ) {
-            setAdvancedOpen(true);
+            settingsOpen = true;
+            applySettingsLayout();
             show(textAdvancedError, getString(R.string.error_rate_invalid, TeleopSettings.MIN_RATE_HZ,
                     TeleopSettings.MAX_RATE_HZ));
             return null;
@@ -284,15 +412,12 @@ public class SetupActivity extends Activity {
         s.keepRunningUnworn = switchKeepRunning.isChecked();
         int head = groupHead.getCheckedRadioButtonId();
         s.headControl = head == R.id.radio_head_hands ? "hands" : head == R.id.radio_head_locked ? "locked" : "operator";
+        s.headTiltDeg = settings.headTiltDeg;
         int dport = readDiscoveryPort();
         if (dport < 0) return null;
         s.discoveryPort = dport;
-        return s.firstInvalidKey() == null ? s : null;
+        return s;
     }
-
-    // ---------------------------------------------------------------------------------------
-    // Headset network
-    // ---------------------------------------------------------------------------------------
 
     private void showHeadsetNetwork(WifiNet net) {
         if (net == null) {
@@ -304,22 +429,116 @@ public class SetupActivity extends Activity {
     }
 
     // ---------------------------------------------------------------------------------------
-    // Find robots
+    // The robot list
     // ---------------------------------------------------------------------------------------
 
-    private void startScan() {
+    private void refreshList() {
+        rows = KnownRobots.merge(found, saved, lastKey);
+        boolean haveSelected = false;
+        for (KnownRobots.Row r : rows) {
+            if (r.key.equals(selectedKey)) haveSelected = true;
+        }
+        if (!haveSelected) {
+            // preselect the robot used last time, as soon as it shows up (even at a new address)
+            int pre = KnownRobots.preselect(rows);
+            selectedKey = pre >= 0 ? rows.get(pre).key : "";
+        }
+        listRobots.removeAllViews();
+        LayoutInflater inflater = LayoutInflater.from(this);
+        for (final KnownRobots.Row r : rows) {
+            final View row = inflater.inflate(R.layout.item_robot, listRobots, false);
+            ((TextView) row.findViewById(R.id.robot_title)).setText(titleOf(r));
+            ((TextView) row.findViewById(R.id.robot_detail)).setText(detailOf(r));
+            row.findViewById(R.id.robot_dev).setVisibility(r.dev ? View.VISIBLE : View.GONE);
+            TextView mode = row.findViewById(R.id.robot_mode);
+            if (r.found && "live".equals(r.mode)) {
+                mode.setText(R.string.mode_live);
+                mode.setTextColor(getColor(R.color.nova_warning));
+            } else if (r.found && "test".equals(r.mode)) {
+                mode.setText(R.string.mode_test);
+                mode.setTextColor(getColor(R.color.nova_success));
+            } else {
+                mode.setText("");
+            }
+            row.setSelected(r.key.equals(selectedKey));
+            row.setAlpha(r.found ? 1f : 0.7f);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectedKey = r.key;
+                    userChoseRow = true;
+                    for (int i = 0; i < listRobots.getChildCount(); i++) listRobots.getChildAt(i).setSelected(false);
+                    row.setSelected(true);
+                    hide(textStartError);
+                }
+            });
+            View forget = row.findViewById(R.id.robot_forget);
+            forget.setVisibility(r.found && !hasSaved(r.key) ? View.GONE : View.VISIBLE);
+            forget.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    saved = KnownRobots.forget(saved, r.key);
+                    if (r.key.equals(lastKey)) lastKey = "";
+                    if (r.key.equals(selectedKey)) selectedKey = "";
+                    saveRobots();
+                    refreshList();
+                }
+            });
+            listRobots.addView(row);
+        }
+        if (rows.isEmpty()) {
+            textEmptyHint.setText(WifiNet.find(this) == null ? R.string.find_no_network : R.string.list_none_found);
+            textEmptyHint.setVisibility(View.VISIBLE);
+        } else {
+            textEmptyHint.setVisibility(View.GONE);
+        }
+    }
+
+    private boolean hasSaved(String key) {
+        for (KnownRobots.Saved s : saved) {
+            if (s.key().equals(key)) return true;
+        }
+        return false;
+    }
+
+    private String titleOf(KnownRobots.Row r) {
+        StringBuilder sb = new StringBuilder(r.title());
+        if (!r.robotId.isEmpty()) sb.append("  ·  ").append(r.robotId);
+        return sb.toString();
+    }
+
+    private String detailOf(KnownRobots.Row r) {
+        StringBuilder sb = new StringBuilder();
+        if (r.found) {
+            sb.append(r.host);
+        } else if (r.lastSeenMs > 0) {
+            sb.append(getString(R.string.list_seen_before));
+        } else {
+            sb.append(r.host);
+        }
+        if (r.lastUsed) sb.append("  ·  ").append(getString(R.string.row_last_used));
+        return sb.toString();
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Network search
+    // ---------------------------------------------------------------------------------------
+
+    private void startScan(boolean manual) {
         if (scanning) return;
-        hide(textAdvancedError);
-        final int discoveryPort = readDiscoveryPort();
-        if (discoveryPort < 0) return;
+        main.removeCallbacks(repeat);
+        final int discoveryPort = NetUtil.parsePort(text(inputDiscoveryPort));
+        if (!TeleopSettings.validDiscoveryPort(discoveryPort)) {
+            main.postDelayed(repeat, SEARCH_EVERY_MS);
+            return;
+        }
         final WifiNet net = WifiNet.find(this);
         showHeadsetNetwork(net);
-        listRobots.removeAllViews();
-        emptyState.setVisibility(View.GONE);
         if (net == null) {
+            found.clear();
             textFindStatus.setText("");
-            textEmptyHint.setText(R.string.find_no_network);
-            emptyState.setVisibility(View.VISIBLE);
+            refreshList();
+            main.postDelayed(repeat, SEARCH_EVERY_MS);
             return;
         }
         final DiscoveryScanner.Config c = new DiscoveryScanner.Config();
@@ -332,11 +551,11 @@ public class SetupActivity extends Activity {
         String broadcast = NetUtil.broadcastAddress(net.address, net.prefixLength);
         if (broadcast != null) c.probeTargets.add(broadcast);
         c.probeTargets.add("255.255.255.255");
-        String entered = text(inputAddress);
-        if (NetUtil.isIpv4Literal(entered)) c.probeTargets.add(entered);   // also ask the entered address directly
+        for (KnownRobots.Saved s : saved) {      // also ask robots known from before directly
+            if (NetUtil.isIpv4Literal(s.host) && !c.probeTargets.contains(s.host)) c.probeTargets.add(s.host);
+        }
 
         scanning = true;
-        buttonFind.setEnabled(false);
         textFindStatus.setText(R.string.find_running);
         final int generation = ++scanGeneration;
         final Context app = getApplicationContext();
@@ -344,8 +563,6 @@ public class SetupActivity extends Activity {
             @Override
             public void run() {
                 DiscoveryScanner.Result result = null;
-                String error = null;
-                // Without the multicast lock the Wi-Fi chip may filter broadcast/multicast traffic.
                 WifiManager.MulticastLock lock = null;
                 try {
                     WifiManager wm = (WifiManager) app.getSystemService(Context.WIFI_SERVICE);
@@ -355,225 +572,245 @@ public class SetupActivity extends Activity {
                         lock.acquire();
                     }
                 } catch (RuntimeException e) {
-                    Log.w(TAG, "discovery: no multicast lock: " + e);
                     lock = null;
                 }
                 try {
                     result = DiscoveryScanner.scan(c);
-                } catch (IOException e) {
-                    error = String.valueOf(e.getMessage());
-                } catch (RuntimeException e) {
-                    error = e.toString();
+                } catch (IOException | RuntimeException e) {
+                    Log.w(TAG, "discovery: " + e);
                 } finally {
                     if (lock != null) {
                         try {
                             lock.release();
                         } catch (RuntimeException e) {
-                            // already released
+                            // released
                         }
                     }
                 }
-                if (result != null) {
-                    Log.i(TAG, "discovery: " + result.robots.size() + " found, " + result.llmnrQueriesSent
-                            + " name queries and " + result.probesSent + " probes sent");
-                    for (String w : result.warnings) Log.w(TAG, "discovery: " + w);
-                }
                 final DiscoveryScanner.Result r = result;
-                final String err = error;
                 main.post(new Runnable() {
                     @Override
                     public void run() {
                         if (destroyed || generation != scanGeneration) return;
                         scanning = false;
-                        buttonFind.setEnabled(true);
-                        showScanResult(r, err);
+                        if (r != null) {
+                            found.clear();
+                            for (RobotEntry e : r.robots) {
+                                if (e.bridge != null) found.add(new KnownRobots.BridgeAt(e.bridge, e.address));
+                            }
+                            // keep the address of a known robot up to date, even at a new address
+                            for (KnownRobots.BridgeAt b : found) {
+                                for (KnownRobots.Saved s : saved) {
+                                    if (s.key().equals(KnownRobots.keyOf(b.info.model, b.info.robotId, b.address))) {
+                                        s.host = b.address;
+                                        s.lastSeenMs = System.currentTimeMillis();
+                                    }
+                                }
+                            }
+                            textFindStatus.setText(found.isEmpty() ? "" : getString(R.string.find_count, found.size()));
+                            refreshList();
+                        }
+                        if (resumed) main.postDelayed(repeat, SEARCH_EVERY_MS);
                     }
                 });
             }
         });
     }
 
-    private void showScanResult(DiscoveryScanner.Result result, String error) {
-        listRobots.removeAllViews();
-        if (result == null) {
-            textFindStatus.setText(getString(R.string.find_failed, error));
-            textEmptyHint.setText(R.string.find_none_hint);
-            emptyState.setVisibility(View.VISIBLE);
-            return;
-        }
-        if (result.robots.isEmpty()) {
-            textFindStatus.setText("");
-            textEmptyHint.setText(R.string.find_none_hint);
-            emptyState.setVisibility(View.VISIBLE);
-            return;
-        }
-        emptyState.setVisibility(View.GONE);
-        textFindStatus.setText(getString(R.string.find_count, result.robots.size()));
-        LayoutInflater inflater = LayoutInflater.from(this);
-        for (final RobotEntry e : result.robots) {
-            View row = inflater.inflate(R.layout.item_robot, listRobots, false);
-            ((TextView) row.findViewById(R.id.robot_address)).setText(e.address);
-            ((TextView) row.findViewById(R.id.robot_via)).setText(describeVia(e));
-            TextView detail = row.findViewById(R.id.robot_detail);
-            TextView mode = row.findViewById(R.id.robot_mode);
-            if (e.bridge != null) {
-                detail.setText(describeBridge(e.bridge));
-                if (e.bridge.publishing()) {
-                    mode.setText(R.string.bridge_mode_publishing);
-                    mode.setTextColor(getColor(R.color.nova_warning));
-                } else if (e.bridge.dryRun()) {
-                    mode.setText(R.string.bridge_mode_dry_run);
-                    mode.setTextColor(getColor(R.color.nova_success));
-                } else {
-                    mode.setText(R.string.bridge_mode_unknown);
-                    mode.setTextColor(getColor(R.color.nova_text_muted));
-                }
-            } else {
-                String others = otherRecords(e);
-                if (others != null) {
-                    detail.setText(getString(R.string.found_other_records, others));
-                } else {
-                    detail.setVisibility(View.GONE);
-                }
-                mode.setText(R.string.bridge_not_running);
-                mode.setTextColor(getColor(R.color.nova_text_muted));
-            }
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    // Fills the fields only. Starting teleop stays a separate, explicit step.
-                    inputAddress.setText(e.address);
-                    if (e.bridge != null && e.bridge.dataPort > 0) inputPort.setText(String.valueOf(e.bridge.dataPort));
-                    if (e.bridge != null) showCheckResult(e.bridge, NetUtil.parsePort(text(inputPort)));
-                }
-            });
-            listRobots.addView(row);
-        }
-    }
-
-    private String describeVia(RobotEntry e) {
-        String llmnr = e.llmnrName != null ? getString(R.string.found_via_llmnr, e.llmnrName) : null;
-        String bridge = e.bridge != null ? getString(R.string.found_via_bridge) : null;
-        if (llmnr != null && bridge != null) return getString(R.string.found_via_both, llmnr, bridge);
-        return llmnr != null ? llmnr : bridge;
-    }
-
-    private String describeBridge(BridgeInfo b) {
-        List<String> parts = new ArrayList<String>();
-        if (!b.model.isEmpty()) parts.add(getString(R.string.bridge_model, b.model));
-        if (!b.robotId.isEmpty()) parts.add(getString(R.string.bridge_id, b.robotId));
-        if (!b.bridgeVersion.isEmpty()) parts.add(getString(R.string.bridge_version, b.bridgeVersion));
-        if (b.dataPort > 0) parts.add(getString(R.string.bridge_port, b.dataPort));
-        StringBuilder sb = new StringBuilder();
-        for (String p : parts) {
-            if (sb.length() > 0) sb.append(getString(R.string.bridge_detail_separator));
-            sb.append(p);
-        }
-        if (b.senderLocked) {
-            if (sb.length() > 0) sb.append('\n');
-            sb.append(getString(R.string.bridge_sender_locked));
-        }
-        return sb.toString();
-    }
-
-    /** A records that differ from the address the answer came from, or null. */
-    private static String otherRecords(RobotEntry e) {
-        if (e.llmnrRecords == null) return null;
-        StringBuilder sb = new StringBuilder();
-        for (String r : e.llmnrRecords) {
-            if (r.equals(e.address)) continue;
-            if (sb.length() > 0) sb.append(", ");
-            sb.append(r);
-        }
-        return sb.length() > 0 ? sb.toString() : null;
-    }
-
     // ---------------------------------------------------------------------------------------
-    // Connection check (information only; it never blocks starting)
+    // Add robot
     // ---------------------------------------------------------------------------------------
 
-    private void startCheck() {
+    private void openAdd(boolean open) {
+        cardAdd.setVisibility(open ? View.VISIBLE : View.GONE);
         hide(textAddressError);
-        final String ip = readAddress();
-        if (ip == null) return;
-        final int discoveryPort = readDiscoveryPort();
-        if (discoveryPort < 0) return;
-        final int enteredPort = NetUtil.parsePort(text(inputPort));
+        if (open) {
+            setUrlMode(false);
+            for (EditText p : part) p.setText("");
+            // start with the first three parts of the headset's own address: robot and headset share a network
+            WifiNet net = WifiNet.find(this);
+            if (net != null) {
+                String[] mine = AddressEntry.splitIp(net.address);
+                for (int i = 0; i < 3; i++) part[i].setText(mine[i]);
+                part[3].requestFocus();
+            } else {
+                part[0].requestFocus();
+            }
+        } else {
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null && getCurrentFocus() != null) imm.hideSoftInputFromWindow(getCurrentFocus().getWindowToken(), 0);
+        }
+    }
+
+    private void setUrlMode(boolean url) {
+        urlMode = url;
+        findViewById(R.id.box_ip).setVisibility(url ? View.GONE : View.VISIBLE);
+        inputUrl.setVisibility(url ? View.VISIBLE : View.GONE);
+        findViewById(R.id.button_mode_ip).setBackgroundResource(url ? R.drawable.nova_button_secondary : R.drawable.nova_button_primary);
+        findViewById(R.id.button_mode_url).setBackgroundResource(url ? R.drawable.nova_button_primary : R.drawable.nova_button_secondary);
+        hide(textAddressError);
+    }
+
+    private void confirmAdd() {
+        hide(textAddressError);
+        final String hostText;
+        if (urlMode) {
+            hostText = AddressEntry.cleanUrl(text(inputUrl));
+            if (hostText == null) {
+                show(textAddressError, getString(R.string.error_url_invalid));
+                return;
+            }
+        } else {
+            String[] p = new String[4];
+            for (int i = 0; i < 4; i++) p[i] = text(part[i]);
+            hostText = AddressEntry.joinIp(p);
+            if (hostText == null) {
+                show(textAddressError, getString(R.string.error_part_invalid));
+                return;
+            }
+        }
+        final int discoveryPort = NetUtil.parsePort(text(inputDiscoveryPort));
         final WifiNet net = WifiNet.find(this);
-        final int timeoutMs = getResources().getInteger(R.integer.discovery_check_ms);
-        final int generation = ++checkGeneration;
-        textCheck.setTextColor(getColor(R.color.nova_text_muted));
-        textCheck.setText(getString(R.string.check_running, ip));
+        textCheck.setText(getString(R.string.check_running, hostText));
         submit(new Runnable() {
             @Override
             public void run() {
+                String ip = hostText;
+                if (!NetUtil.isIpv4Literal(ip)) {
+                    try {
+                        ip = InetAddress.getByName(hostText).getHostAddress();
+                    } catch (IOException e) {
+                        ip = null;
+                    }
+                }
                 BridgeInfo info = null;
-                String error = null;
-                try {
-                    info = DiscoveryScanner.check(ip, discoveryPort, net != null ? net.address : null, timeoutMs, net);
-                } catch (IOException e) {
-                    error = String.valueOf(e.getMessage());
-                } catch (RuntimeException e) {
-                    error = e.toString();
+                if (ip != null && NetUtil.isIpv4Literal(ip) && TeleopSettings.validDiscoveryPort(discoveryPort)) {
+                    try {
+                        info = DiscoveryScanner.check(ip, discoveryPort, net != null ? net.address : null,
+                                getResources().getInteger(R.integer.discovery_check_ms), net);
+                    } catch (IOException | RuntimeException e) {
+                        // no answer: still added, as a robot without identity
+                    }
                 }
                 final BridgeInfo i = info;
-                final String err = error;
+                final String resolved = ip;
                 main.post(new Runnable() {
                     @Override
                     public void run() {
-                        if (destroyed || generation != checkGeneration) return;
-                        if (err != null) {
-                            textCheck.setTextColor(getColor(R.color.nova_error));
-                            textCheck.setText(getString(R.string.check_failed, err));
-                        } else if (i == null) {
-                            textCheck.setTextColor(getColor(R.color.nova_warning));
-                            textCheck.setText(R.string.check_none);
-                        } else {
-                            showCheckResult(i, enteredPort);
+                        if (destroyed) return;
+                        textCheck.setText("");
+                        if (resolved == null) {
+                            show(textAddressError, getString(R.string.error_url_unresolved, hostText));
+                            return;
                         }
+                        KnownRobots.Saved s = new KnownRobots.Saved();
+                        if (i != null) {
+                            s.model = i.model;
+                            s.robotId = i.robotId;
+                            s.port = i.dataPort > 0 ? i.dataPort : TeleopSettings.DEFAULT_ROBOT_PORT;
+                            s.host = urlMode ? hostText : resolved;
+                        } else {
+                            s.host = hostText;
+                        }
+                        s.lastSeenMs = System.currentTimeMillis();
+                        saved = KnownRobots.remember(saved, s);
+                        selectedKey = s.key();
+                        userChoseRow = true;
+                        saveRobots();
+                        openAdd(false);
+                        refreshList();
                     }
                 });
             }
         });
-    }
-
-    private void showCheckResult(BridgeInfo info, int enteredPort) {
-        checkGeneration++;      // supersedes a check that is still running
-        String msg = getString(info.publishing() ? R.string.check_ok_publishing
-                : info.dryRun() ? R.string.check_ok_dry_run : R.string.check_ok_unknown);
-        if (info.dataPort > 0 && enteredPort > 0 && info.dataPort != enteredPort) {
-            msg = msg + " " + getString(R.string.check_port_differs, info.dataPort, enteredPort);
-        }
-        textCheck.setTextColor(getColor(info.publishing() ? R.color.nova_warning : R.color.nova_success));
-        textCheck.setText(msg);
     }
 
     // ---------------------------------------------------------------------------------------
     // Start teleop
     // ---------------------------------------------------------------------------------------
 
+    private KnownRobots.Row selectedRow() {
+        for (KnownRobots.Row r : rows) {
+            if (r.key.equals(selectedKey)) return r;
+        }
+        return null;
+    }
+
     private void startTeleop() {
         hide(textAddressError);
         hide(textAdvancedError);
         hide(textStartError);
-        TeleopSettings s = readSettings();
-        if (s == null) return;      // without a valid address nothing is started (and nothing is sent)
+        final KnownRobots.Row row = selectedRow();
+        if (row == null) {
+            show(textStartError, getString(R.string.row_select_hint));
+            return;
+        }
+        final TeleopSettings s = readSettings();
+        if (s == null) return;
+        // A robot given by URL is turned into an address now, and again whenever the link searches.
+        submit(new Runnable() {
+            @Override
+            public void run() {
+                String ip = row.host;
+                if (!NetUtil.isIpv4Literal(ip)) {
+                    try {
+                        ip = InetAddress.getByName(row.host).getHostAddress();
+                    } catch (IOException e) {
+                        ip = null;
+                    }
+                }
+                final String resolved = ip;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (destroyed) return;
+                        if (resolved == null || !NetUtil.isIpv4Literal(resolved)) {
+                            show(textStartError, getString(R.string.error_url_unresolved, row.host));
+                            return;
+                        }
+                        beginSession(row, resolved, s);
+                    }
+                });
+            }
+        });
+    }
+
+    private void beginSession(final KnownRobots.Row row, String ip, TeleopSettings s) {
+        s.robotIp = ip;
+        s.robotPort = NetUtil.portAllowed(row.port) ? row.port : TeleopSettings.DEFAULT_ROBOT_PORT;
+        if (s.firstInvalidKey() != null) {
+            show(textStartError, getString(R.string.start_save_failed, s.firstInvalidKey()));
+            return;
+        }
+        settings = s;
         try {
             s.save(settingsFile());
         } catch (IOException e) {
-            // Not fatal: the same values travel as intent extras below.
             Log.w(TAG, "setup: could not store settings: " + e);
             show(textStartError, getString(R.string.start_save_failed, e.getMessage()));
         }
+        // remember this robot by what it says about itself, not by address
+        KnownRobots.Saved sv = new KnownRobots.Saved();
+        sv.model = row.model;
+        sv.robotId = row.robotId;
+        sv.host = row.host;
+        sv.port = s.robotPort;
+        sv.lastSeenMs = System.currentTimeMillis();
+        saved = KnownRobots.remember(saved, sv);
+        lastKey = sv.key();
+        saveRobots();
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null && getCurrentFocus() != null) imm.hideSoftInputFromWindow(getCurrentFocus().getWindowToken(), 0);
 
-        // Tell the robot we are connecting: it opens its control web page, which is unlocked
-        // with the word shown here. The immersive view only starts once the operator confirms.
-        final TeleopSettings settings = s;
+        // Tell the robot we are connecting: it opens its control web page, unlocked with the word shown here.
+        final TeleopSettings settingsFinal = s;
+        final String key = sv.key();
+        final String label = (row.title() + (row.robotId.isEmpty() ? "" : " · " + row.robotId));
+        final boolean dev = row.dev;
+        final String host = row.host;
         String word = WebSession.get().start(s.robotIp, WifiNet.find(this), TeleopSettings.headCode(s.headControl));
         if (word == null) {
-            launchTeleop(settings);
+            launchTeleop(settingsFinal, key, host, label, dev);
             return;
         }
         LinearLayout box = new LinearLayout(this);
@@ -594,6 +831,14 @@ public class SetupActivity extends Activity {
         hint.setPadding(0, pad / 2, 0, 0);
         box.addView(big);
         box.addView(hint);
+        if (dev) {
+            TextView devMark = new TextView(this);
+            devMark.setText(R.string.dev_mark);
+            devMark.setTextSize(18);
+            devMark.setTextColor(getColor(R.color.nova_primary_light));
+            devMark.setPadding(0, pad / 2, 0, 0);
+            box.addView(devMark);
+        }
         new AlertDialog.Builder(this)
                 .setTitle(R.string.unlock_title)
                 .setView(box)
@@ -601,7 +846,7 @@ public class SetupActivity extends Activity {
                 .setPositiveButton(R.string.button_start, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
-                        launchTeleop(settings);
+                        launchTeleop(settingsFinal, key, host, label, dev);
                     }
                 })
                 .setNegativeButton(R.string.unlock_disconnect, new DialogInterface.OnClickListener() {
@@ -618,9 +863,8 @@ public class SetupActivity extends Activity {
                 .show();
     }
 
-    private void launchTeleop(TeleopSettings s) {
-        // The values on this screen go along as intent extras, the highest-precedence source,
-        // so what the operator sees here is what the immersive activity uses.
+    private void launchTeleop(TeleopSettings s, String key, String host, String label, boolean dev) {
+        RobotLink.get().start(this, key, host, s.robotIp, s.robotPort, s.discoveryPort);
         Intent i = new Intent(this, TeleopActivity.class);
         i.setAction(Intent.ACTION_MAIN);
         i.addCategory(IMMERSIVE_CATEGORY);
@@ -629,6 +873,8 @@ public class SetupActivity extends Activity {
         i.putExtra("rate_hz", s.rateHz);
         i.putExtra("passthrough", s.passthrough);
         i.putExtra("keep_running_unworn", s.keepRunningUnworn);
+        i.putExtra("robot_label", label);
+        i.putExtra("robot_dev", dev);
         try {
             startActivity(i);
         } catch (RuntimeException e) {

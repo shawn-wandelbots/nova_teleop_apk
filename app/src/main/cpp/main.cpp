@@ -23,7 +23,9 @@
 #include <string>
 #include <vector>
 
+#include <array>
 #include <chrono>
+#include <mutex>
 #include "android_util.h"
 #include "config.h"
 #include "log.h"
@@ -42,6 +44,31 @@ constexpr float kIndicatorHalf = 0.012f;
 constexpr float kRenderScale = 0.5f;
 
 enum class Passthrough { Off, AlphaBlend, Fb };
+
+// ---- In-headset panels -----------------------------------------------------------------------
+// The Java side (TeleopActivity / PanelRenderer) draws each panel into a bitmap and hands the pixels
+// over with nativeSetPanel(). This side shows them as OpenXR quad layers (head-locked, so they are
+// readable in passthrough) and reports where the controller ray hits a panel (nativeSetPanel's
+// geometry is the single source of truth for that). Nothing here ever sends anything to the robot.
+constexpr int kMaxPanels = 6;
+constexpr float kGripReleased = 0.15f;  // same limit as PanelLogic.GRIP_RELEASED
+
+struct PanelSlot {
+    bool visible = false;
+    bool pointer = false;       // the ray may hit this panel
+    bool dirty = false;
+    int w = 0, h = 0;
+    float x = 0, y = 0, z = -1.2f, width = 0.4f;   // centre in VIEW space, width in metres
+    std::vector<uint8_t> px;    // RGBA, premultiplied, top row first
+};
+std::mutex g_panel_mu;
+PanelSlot g_panels[kMaxPanels];
+
+struct PanelSwap {
+    XrSwapchain handle = XR_NULL_HANDLE;
+    int w = 0, h = 0;
+    std::vector<XrSwapchainImageOpenGLESKHR> images;
+};
 
 const char* state_name(XrSessionState s) {
     switch (s) {
@@ -119,6 +146,9 @@ class App {
     void sample_hand(int h, XrTime t, HandSample* out);
     bool sample_body(XrTime t, ntb::Frame* f);
     bool render_eyes(XrTime display_time, XrCompositionLayerProjectionView views_out[2]);
+    int render_panels(XrCompositionLayerQuad out[kMaxPanels]);
+    void update_pointer(XrTime t);
+    void report_stats();
     void log_profiles();
     void log_stats();
     void update_gate();
@@ -170,6 +200,26 @@ class App {
     Passthrough passthrough_ = Passthrough::Off;
     bool alpha_blend_available_ = false;
     EyeSwapchain eyes_[2];
+    int64_t swap_format_ = GL_RGBA8;
+    PanelSwap panel_sc_[kMaxPanels];
+    XrAction a_aim_pose_ = XR_NULL_HANDLE;
+    XrSpace aim_space_[2] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
+    HandSample last_hand_[2];
+    int ptr_panel_ = -2;
+    int ptr_hand_ = -1;
+    float ptr_u_ = -1, ptr_v_ = -1;
+    bool ptr_trigger_ = false, ptr_interactive_ = true;
+    uint64_t stats_ns_ = 0;
+    uint64_t frames_total_ = 0;
+    uint64_t fps_t_ns_ = 0;
+    uint32_t fps_frames_ = 0;
+    float fps_ = 0.f;
+
+   public:
+    bool request_robot(const std::string& ip, int port, std::string* err) { return sender_.retarget(ip, port, err); }
+    void request_reopen() { sender_.request_reopen(); }
+    int64_t swap_format() const { return swap_format_; }
+   private:
 
     // XR_FB_passthrough
     XrPassthroughFB fb_passthrough_ = XR_NULL_HANDLE;
@@ -572,6 +622,7 @@ bool App::create_actions() {
         return ok(xrCreateAction(action_set_, &aci, out), name);
     };
     if (!make(XR_ACTION_TYPE_POSE_INPUT, "grip_pose", "Grip pose", &a_grip_pose_) ||
+        !make(XR_ACTION_TYPE_POSE_INPUT, "aim_pose", "Aim pose", &a_aim_pose_) ||
         !make(XR_ACTION_TYPE_FLOAT_INPUT, "trigger", "Trigger", &a_trigger_) ||
         !make(XR_ACTION_TYPE_FLOAT_INPUT, "squeeze", "Squeeze", &a_squeeze_) ||
         !make(XR_ACTION_TYPE_VECTOR2F_INPUT, "thumbstick", "Thumbstick", &a_stick_) ||
@@ -602,6 +653,8 @@ bool App::create_actions() {
         std::vector<B> v = {
             {a_grip_pose_, "/user/hand/left/input/grip/pose"},
             {a_grip_pose_, "/user/hand/right/input/grip/pose"},
+            {a_aim_pose_, "/user/hand/left/input/aim/pose"},
+            {a_aim_pose_, "/user/hand/right/input/aim/pose"},
             {a_trigger_, "/user/hand/left/input/trigger/value"},
             {a_trigger_, "/user/hand/right/input/trigger/value"},
             {a_squeeze_, "/user/hand/left/input/squeeze/value"},
@@ -629,6 +682,8 @@ bool App::create_actions() {
     // Fallback: pose and menu only. It has no analogue inputs, so controller flags stay clear with it.
     suggest("/interaction_profiles/khr/simple_controller", {{a_grip_pose_, "/user/hand/left/input/grip/pose"},
                                                             {a_grip_pose_, "/user/hand/right/input/grip/pose"},
+                                                            {a_aim_pose_, "/user/hand/left/input/aim/pose"},
+                                                            {a_aim_pose_, "/user/hand/right/input/aim/pose"},
                                                             {a_menu_, "/user/hand/left/input/menu/click"},
                                                             {a_menu_, "/user/hand/right/input/menu/click"}});
 
@@ -638,6 +693,8 @@ bool App::create_actions() {
         sci.subactionPath = hand_path_[h];
         sci.poseInActionSpace.orientation.w = 1.0f;
         if (!ok(xrCreateActionSpace(session_, &sci, &grip_space_[h]), "xrCreateActionSpace")) return false;
+        sci.action = a_aim_pose_;
+        if (!ok(xrCreateActionSpace(session_, &sci, &aim_space_[h]), "xrCreateActionSpace(aim)")) return false;
     }
     XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
     attach.countActionSets = 1;
@@ -690,6 +747,7 @@ bool App::create_swapchains() {
                 "xrEnumerateSwapchainImages"))
             return false;
     }
+    swap_format_ = format;
     LOGI("swapchains: 2 x %dx%d, GL format 0x%llx (recommended %ux%u, scale %.2f)", eyes_[0].width, eyes_[0].height,
          (long long)format, vcv[0].recommendedImageRectWidth, vcv[0].recommendedImageRectHeight, kRenderScale);
     return true;
@@ -1000,6 +1058,12 @@ void App::sample(XrTime display_time) {
             LOGI("menu button held: return to start %s", sent ? "requested" : "could not be requested");
         }
     }
+    last_hand_[kLeft] = hands[kLeft];
+    last_hand_[kRight] = hands[kRight];
+    // Pointing at a panel with both grips released operates the panel, and must never close a robot hand:
+    // the trigger of the pointing hand is sent as released for as long as the ray is on a panel.
+    update_pointer(t);
+    if (ptr_panel_ >= 0 && ptr_interactive_ && ptr_hand_ >= 0 && ptr_hand_ < 2) hands[ptr_hand_].in.trigger = 0.f;
     f.left_valid = hands[kLeft].pose_ok && hands[kLeft].inputs_ok;
     f.right_valid = hands[kRight].pose_ok && hands[kRight].inputs_ok;
     if (f.left_valid) {
@@ -1150,6 +1214,177 @@ bool App::render_eyes(XrTime display_time, XrCompositionLayerProjectionView out[
     return true;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Panels: quad layers + controller ray
+// ---------------------------------------------------------------------------------------------
+static void rotate_by(const XrQuaternionf& q, const float v[3], float out[3]) {
+    // out = q * v * conj(q)
+    const float tx = 2.f * (q.y * v[2] - q.z * v[1]);
+    const float ty = 2.f * (q.z * v[0] - q.x * v[2]);
+    const float tz = 2.f * (q.x * v[1] - q.y * v[0]);
+    out[0] = v[0] + q.w * tx + (q.y * tz - q.z * ty);
+    out[1] = v[1] + q.w * ty + (q.z * tx - q.x * tz);
+    out[2] = v[2] + q.w * tz + (q.x * ty - q.y * tx);
+}
+
+int App::render_panels(XrCompositionLayerQuad out[kMaxPanels]) {
+    int n = 0;
+    std::lock_guard<std::mutex> lock(g_panel_mu);
+    for (int i = 0; i < kMaxPanels; ++i) {
+        PanelSlot& p = g_panels[i];
+        PanelSwap& sc = panel_sc_[i];
+        if (p.w <= 0 || p.h <= 0 || p.px.size() != (size_t)p.w * p.h * 4) continue;
+        if (sc.handle != XR_NULL_HANDLE && (sc.w != p.w || sc.h != p.h)) {
+            xrDestroySwapchain(sc.handle);
+            sc = PanelSwap();
+            p.dirty = true;
+        }
+        if (sc.handle == XR_NULL_HANDLE) {
+            XrSwapchainCreateInfo sci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+            sci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+            sci.format = swap_format_;
+            sci.sampleCount = 1;
+            sci.width = (uint32_t)p.w;
+            sci.height = (uint32_t)p.h;
+            sci.faceCount = 1;
+            sci.arraySize = 1;
+            sci.mipCount = 1;
+            XrResult r = xrCreateSwapchain(session_, &sci, &sc.handle);
+            if (XR_FAILED(r)) {
+                LOGW("panel %d: swapchain %dx%d failed (%d)", i, p.w, p.h, (int)r);
+                sc.handle = XR_NULL_HANDLE;
+                p.w = 0;  // do not retry every frame
+                continue;
+            }
+            sc.w = p.w;
+            sc.h = p.h;
+            uint32_t in = 0;
+            xrEnumerateSwapchainImages(sc.handle, 0, &in, nullptr);
+            sc.images.assign(in, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR});
+            xrEnumerateSwapchainImages(sc.handle, in, &in, (XrSwapchainImageBaseHeader*)sc.images.data());
+            p.dirty = true;
+            LOGI("panel %d: swapchain %dx%d created", i, p.w, p.h);
+        }
+        if (p.dirty) {
+            uint32_t idx = 0;
+            XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+            XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+            wi.timeout = XR_INFINITE_DURATION;
+            if (XR_SUCCEEDED(xrAcquireSwapchainImage(sc.handle, &ai, &idx)) &&
+                XR_SUCCEEDED(xrWaitSwapchainImage(sc.handle, &wi))) {
+                // Android bitmaps start with the top row, GL textures with the bottom row: flip.
+                std::vector<uint8_t> flipped((size_t)p.w * p.h * 4);
+                const size_t row = (size_t)p.w * 4;
+                for (int y = 0; y < p.h; ++y) memcpy(&flipped[(size_t)y * row], &p.px[(size_t)(p.h - 1 - y) * row], row);
+                glBindTexture(GL_TEXTURE_2D, sc.images[idx].image);
+                glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, p.w, p.h, GL_RGBA, GL_UNSIGNED_BYTE, flipped.data());
+                glBindTexture(GL_TEXTURE_2D, 0);
+                glFinish();
+                XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+                xrReleaseSwapchainImage(sc.handle, &ri);
+                p.dirty = false;
+            }
+        }
+        if (!p.visible) continue;
+        XrCompositionLayerQuad q{XR_TYPE_COMPOSITION_LAYER_QUAD};
+        q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+        q.space = view_space_;
+        q.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+        q.subImage.swapchain = sc.handle;
+        q.subImage.imageRect.offset = {0, 0};
+        q.subImage.imageRect.extent = {p.w, p.h};
+        q.pose.orientation = {0.f, 0.f, 0.f, 1.f};
+        q.pose.position = {p.x, p.y, p.z};
+        q.size = {p.width, p.width * (float)p.h / (float)p.w};
+        out[n++] = q;
+    }
+    return n;
+}
+
+// Where does a controller ray hit a panel? Only reported to Java; Java decides what it means.
+void App::update_pointer(XrTime t) {
+    const bool interactive = last_hand_[kLeft].in.grip < kGripReleased && last_hand_[kRight].in.grip < kGripReleased;
+    int panel = -1;
+    int ptr_hand_now = -1;
+    float u = -1, v = -1;
+    bool trigger = false;
+    {
+        std::lock_guard<std::mutex> lock(g_panel_mu);
+        for (int hh = 0; hh < 2 && panel < 0; ++hh) {
+            const int h = hh == 0 ? kRight : kLeft;
+            if (aim_space_[h] == XR_NULL_HANDLE) continue;
+            XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION};
+            if (XR_FAILED(xrLocateSpace(aim_space_[h], view_space_, t, &loc))) continue;
+            if ((loc.locationFlags & kPoseValid) != kPoseValid) continue;
+            const float fwd[3] = {0.f, 0.f, -1.f};
+            float d[3];
+            rotate_by(loc.pose.orientation, fwd, d);
+            if (d[2] > -1e-3f) continue;
+            for (int i = 0; i < kMaxPanels; ++i) {
+                const PanelSlot& p = g_panels[i];
+                if (!p.visible || !p.pointer || p.w <= 0) continue;
+                const float tt = (p.z - loc.pose.position.z) / d[2];
+                if (tt <= 0.f) continue;
+                const float hx = loc.pose.position.x + tt * d[0] - p.x;
+                const float hy = loc.pose.position.y + tt * d[1] - p.y;
+                const float ph = p.width * (float)p.h / (float)p.w;
+                if (fabsf(hx) > p.width * 0.5f || fabsf(hy) > ph * 0.5f) continue;
+                panel = i;
+                ptr_hand_now = h;
+                u = (hx + p.width * 0.5f) / p.width;
+                v = (ph * 0.5f - hy) / ph;
+                trigger = last_hand_[h].inputs_ok && last_hand_[h].in.trigger > 0.6f;
+                break;
+            }
+        }
+    }
+    ptr_hand_ = ptr_hand_now;
+    const bool changed = panel != ptr_panel_ || fabsf(u - ptr_u_) > 0.004f || fabsf(v - ptr_v_) > 0.004f ||
+                         trigger != ptr_trigger_ || interactive != ptr_interactive_;
+    if (!changed) return;
+    ptr_panel_ = panel;
+    ptr_u_ = u;
+    ptr_v_ = v;
+    ptr_trigger_ = trigger;
+    ptr_interactive_ = interactive;
+    call_activity_pointer(app_, panel, u, v, trigger, interactive);
+}
+
+// About ten times a second: what the app is sending, for the status panels in the headset.
+void App::report_stats() {
+    const uint64_t now = mono_ns();
+    if (now - stats_ns_ < 100000000ull) return;
+    stats_ns_ = now;
+    const uint64_t last = sender_.last_send_mono_ns();
+    const bool sending = last != 0 && now - last < 250000000ull;
+    // 0 = no body data is being sent (placeholder), 1 = real, 2 = frozen (being restarted)
+    float body = 0.f;
+    if (body_tracker_ == XR_NULL_HANDLE && body_restarts_ > 0 && body_same_count_ == 0 && body_ext_ && body_supported_) body = 2.f;
+    if (sending && sender_.last_sent_had_body()) body = 1.f;
+    float buttons = 0.f;
+    for (int h = 0; h < 2; ++h) {
+        const HandSample& hs = last_hand_[h];
+        if (hs.in.key_one) buttons += h == kLeft ? 1.f : 4.f;
+        if (hs.in.key_two) buttons += h == kLeft ? 2.f : 8.f;
+        if (hs.in.axis_click) buttons += h == kLeft ? 16.f : 32.f;
+        if (hs.menu) buttons += h == kLeft ? 64.f : 128.f;
+    }
+    float v[16] = {fps_,
+                   sending ? 1.f : 0.f,
+                   body,
+                   last_hand_[kLeft].in.trigger, last_hand_[kRight].in.trigger,
+                   last_hand_[kLeft].in.grip, last_hand_[kRight].in.grip,
+                   buttons,
+                   last_hand_[kLeft].in.axis_x, last_hand_[kLeft].in.axis_y,
+                   last_hand_[kRight].in.axis_x, last_hand_[kRight].in.axis_y,
+                   (float)(sender_.sent() % 100000000ull),
+                   (float)sender_.send_errors(),
+                   fatal_ ? 1.f : (!cfg_ok_ ? 2.f : 0.f),
+                   (float)sender_.reopens()};
+    call_activity_stats(app_, v, 16);
+}
+
 void App::frame() {
     XrFrameState fs{XR_TYPE_FRAME_STATE};
     XrFrameWaitInfo fwi{XR_TYPE_FRAME_WAIT_INFO};
@@ -1166,10 +1401,23 @@ void App::frame() {
     // (shouldRender is false e.g. while the headset is off the face).
     if (!fatal_) sample(fs.predictedDisplayTime);
     update_gate();
+    {
+        const uint64_t nn = mono_ns();
+        ++fps_frames_;
+        if (fps_t_ns_ == 0) fps_t_ns_ = nn;
+        if (nn - fps_t_ns_ >= 1000000000ull) {
+            fps_ = fps_frames_ * 1e9f / (float)(nn - fps_t_ns_);
+            fps_frames_ = 0;
+            fps_t_ns_ = nn;
+        }
+    }
+    report_stats();
 
     XrCompositionLayerProjectionView pviews[2];
     XrCompositionLayerProjection proj{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
     XrCompositionLayerPassthroughFB pt{XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB};
+    XrCompositionLayerQuad quads[kMaxPanels];
+    int quad_count = 0;
     std::vector<const XrCompositionLayerBaseHeader*> layers;
     if (fs.shouldRender) {
         if (passthrough_ == Passthrough::Fb && fb_layer_ != XR_NULL_HANDLE) {
@@ -1186,6 +1434,8 @@ void App::frame() {
             proj.views = pviews;
             layers.push_back((const XrCompositionLayerBaseHeader*)&proj);
         }
+        quad_count = render_panels(quads);
+        for (int i = 0; i < quad_count; ++i) layers.push_back((const XrCompositionLayerBaseHeader*)&quads[i]);
     }
     XrFrameEndInfo fei{XR_TYPE_FRAME_END_INFO};
     fei.displayTime = fs.predictedDisplayTime;
@@ -1207,6 +1457,8 @@ void App::shutdown() {
     if (body_tracker_ != XR_NULL_HANDLE && xrDestroyBodyTrackerBD_) xrDestroyBodyTrackerBD_(body_tracker_);
     if (fb_layer_ != XR_NULL_HANDLE && xrDestroyPassthroughLayerFB_) xrDestroyPassthroughLayerFB_(fb_layer_);
     if (fb_passthrough_ != XR_NULL_HANDLE && xrDestroyPassthroughFB_) xrDestroyPassthroughFB_(fb_passthrough_);
+    for (auto& p : panel_sc_)
+        if (p.handle != XR_NULL_HANDLE) xrDestroySwapchain(p.handle);
     for (auto& e : eyes_)
         if (e.handle != XR_NULL_HANDLE) xrDestroySwapchain(e.handle);
     if (session_ != XR_NULL_HANDLE) xrDestroySession(session_);  // destroys spaces and action spaces too
@@ -1293,12 +1545,65 @@ void on_app_cmd(android_app* a, int32_t cmd) {
 
 }  // namespace
 
+// ---- Java -> native -----------------------------------------------------------------------------
+static App* g_app = nullptr;
+
+extern "C" {
+// A panel's pixels (RGBA, premultiplied, top row first) and where it hangs in the head's view.
+JNIEXPORT void JNICALL Java_com_novateleop_app_TeleopActivity_nativeSetPanel(JNIEnv* env, jclass, jint id, jint w, jint h,
+                                                                           jobject buf, jfloat x, jfloat y, jfloat z,
+                                                                           jfloat width, jboolean visible,
+                                                                           jboolean pointer) {
+    if (id < 0 || id >= kMaxPanels || w < 16 || h < 16 || w > 2048 || h > 2048) return;
+    std::lock_guard<std::mutex> lock(g_panel_mu);
+    PanelSlot& p = g_panels[id];
+    p.visible = visible == JNI_TRUE;
+    p.pointer = pointer == JNI_TRUE;
+    p.x = x;
+    p.y = y;
+    p.z = z;
+    p.width = width;
+    if (buf) {
+        const jlong cap = env->GetDirectBufferCapacity(buf);
+        const uint8_t* src = (const uint8_t*)env->GetDirectBufferAddress(buf);
+        if (src && cap >= (jlong)w * h * 4) {
+            p.w = w;
+            p.h = h;
+            p.px.assign(src, src + (size_t)w * h * 4);
+            p.dirty = true;
+        }
+    }
+}
+
+// The same robot now answers from another address, or the operator's network changed.
+JNIEXPORT jboolean JNICALL Java_com_novateleop_app_TeleopActivity_nativeSetRobot(JNIEnv* env, jclass, jstring ip, jint port) {
+    if (!g_app || !ip) return JNI_FALSE;
+    const char* c = env->GetStringUTFChars(ip, nullptr);
+    std::string s = c ? c : "";
+    if (c) env->ReleaseStringUTFChars(ip, c);
+    std::string err;
+    const bool ok = g_app->request_robot(s, port, &err);
+    if (!ok) LOGW("nativeSetRobot: %s", err.c_str());
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_com_novateleop_app_TeleopActivity_nativeReopen(JNIEnv*, jclass) {
+    if (g_app) g_app->request_reopen();
+}
+}
+
 void android_main(android_app* app) {
     JNIEnv* env = nullptr;
     app->activity->vm->AttachCurrentThread(&env, nullptr);
     App self(app);
+    g_app = &self;
     app->userData = &self;
     app->onAppCmd = on_app_cmd;
     self.run();
+    g_app = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_panel_mu);
+        for (auto& p : g_panels) p = PanelSlot();
+    }
     app->activity->vm->DetachCurrentThread();
 }

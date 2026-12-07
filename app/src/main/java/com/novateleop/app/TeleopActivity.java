@@ -18,10 +18,30 @@ public class TeleopActivity extends NativeActivity {
     private static final String TAG = "nova_teleop";
     /** Intent extras understood by the native code (config.cpp keys). */
     static final String[] SETTING_KEYS = {"robot_ip", "robot_port", "rate_hz", "passthrough", "keep_running_unworn",
-            "stale_ms", "pose_time", "body_require_tracked", "reference_space"};
+            "stale_ms", "pose_time", "body_require_tracked", "reference_space", "robot_label", "robot_dev"};
+
+    static {
+        // The native code is started by NativeActivity itself; loading the same library here makes the
+        // native methods below resolvable from Java.
+        System.loadLibrary("nova_teleop");
+    }
+
+    /** Panel pixels (RGBA premultiplied, top row first) and place; a null buffer only moves or hides it. */
+    static native void nativeSetPanel(int id, int w, int h, java.nio.ByteBuffer pixels, float x, float y, float z,
+                                      float width, boolean visible, boolean pointer);
+
+    /** The same robot now answers at another address: send there (same session). */
+    static native boolean nativeSetRobot(String ip, int port);
+
+    /** Open the data socket again (network change). */
+    static native void nativeReopen();
 
     private Intent relaunch;
     private WifiManager.WifiLock wifiLock;
+    private PanelRenderer panels;
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private long lastSendErrors;
+    private boolean leaving;
 
     /**
      * Hold a low-latency Wi-Fi lock for as long as the immersive activity exists. Without it the
@@ -42,6 +62,81 @@ public class TeleopActivity extends NativeActivity {
         } catch (RuntimeException e) {
             Log.w(TAG, "wifi: could not acquire the low-latency lock: " + e);
         }
+        PanelRenderer.Info info = new PanelRenderer.Info();
+        Intent in = getIntent();
+        info.robotLabel = in != null && in.getStringExtra("robot_label") != null ? in.getStringExtra("robot_label") : "Robot";
+        info.dev = in != null && in.getBooleanExtra("robot_dev", false);
+        panels = new PanelRenderer(this, info);
+        panels.setActions(new Runnable() {
+            @Override
+            public void run() {
+                leave();
+            }
+        }, new Runnable() {
+            @Override
+            public void run() {
+                boolean sent = WebSession.get().returnToStart();
+                Log.i(TAG, "arms home from the panel: " + (sent ? "sent" : "no robot session"));
+            }
+        });
+        panels.start();
+        ui.post(linkTick);
+    }
+
+    /** Link state for the status panel, once a second. */
+    private final Runnable linkTick = new Runnable() {
+        @Override
+        public void run() {
+            if (panels == null) return;
+            panels.setLink(RobotLink.get().stateText(), WebSession.get().word());
+            ui.postDelayed(this, 500);
+        }
+    };
+
+    /** Called by the native code about ten times a second. */
+    @SuppressWarnings("unused")
+    public void onStats(float[] values) {
+        PanelRenderer p = panels;
+        if (p == null) return;
+        p.onStats(values);
+        long errs = p.sendErrors();
+        if (errs > lastSendErrors) RobotLink.get().sendFailed();    // sending failed: reopen and search again
+        lastSendErrors = errs;
+    }
+
+    /** Called by the native code when the controller ray moves over a panel or the trigger changes. */
+    @SuppressWarnings("unused")
+    public void onPointer(int panel, float u, float v, boolean trigger, boolean interactive) {
+        PanelRenderer p = panels;
+        if (p != null) p.onPointer(panel, u, v, trigger, interactive);
+    }
+
+    /** The operator chose "Leave": show "Leaving...", say goodbye, go back to the setup screen. */
+    void leave() {
+        if (leaving) return;
+        leaving = true;
+        ui.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                Thread t = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        RobotLink.get().stop();
+                        WebSession.get().stop();      // the goodbye: the robot leaves teleoperation mode
+                    }
+                }, "nova-leave");
+                t.start();
+                try {
+                    t.join(900);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                Intent back = new Intent(TeleopActivity.this, SetupActivity.class);
+                back.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                startActivity(back);
+                finish();
+            }
+        }, 1200);
     }
 
     /**
@@ -65,8 +160,12 @@ public class TeleopActivity extends NativeActivity {
 
     @Override
     protected void onDestroy() {
+        ui.removeCallbacksAndMessages(null);
+        if (panels != null) panels.stop();
+        panels = null;
         super.onDestroy();      // returns after the native thread has shut down (sending stopped)
         if (isFinishing() && relaunch == null) {
+            RobotLink.get().stop();
             // The operator closed the connection: say goodbye so the robot closes its web page.
             // Off the main thread (network), and stop() waits only half a second.
             Thread t = new Thread(new Runnable() {
