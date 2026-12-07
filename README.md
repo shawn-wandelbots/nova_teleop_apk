@@ -156,9 +156,14 @@ over passthrough (the Android code draws them into pictures, the native code sho
 - **Session:** what the app can know from its own buttons. The robot does not report back, so
   calibration and the robot's own state are not known here.
 - **Tools:** Arms home (asks first), Help, Leave.
-- **Help:** the robot controls, shown at the start, then hidden. Call it back with Help.
+- **Help:** the robot controls as a picture of both controllers (below), shown at the start, then
+  hidden. Call it back with Help.
+- **Arms home shortcut:** hold the left Menu button for 1 second. A bar fills on the Session panel,
+  then it says "Arms sent home". Let go early and nothing is sent.
 - **Leave:** point at Leave and hold the trigger for 2 seconds. "Leaving..." shows, the goodbye is
   sent, the setup screen opens.
+
+![Controller help](docs/controllers.svg)
 
 The panels work with the controller ray only while both grips are released. While the ray is on a
 panel, the app sends that hand's trigger as released, so pointing at a panel can never close a

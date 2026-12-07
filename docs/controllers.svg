@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 580" width="760" height="580" role="img"><title>Nova Teleop controller help</title><desc>Left and right controller with trigger, grip, face buttons and the Menu button that sends the arms home when held for one second.</desc>
+<style>text{font-family:Inter,Arial,sans-serif}.h{font-size:34px;font-weight:700;fill:#F4F4F8}.m{font-size:22px;font-weight:700;fill:#9A9AB0}.t{font-size:22px;font-weight:700;fill:#F4F4F8}.s{font-size:20px;fill:#9A9AB0}.w{font-size:22px;font-weight:700;fill:#F59E0B}.ws{font-size:20px;fill:#F59E0B}.r{font-size:24px;font-weight:700;fill:#F4F4F8}.rs{font-size:21px;fill:#9A9AB0}.b{font-size:20px;font-weight:700;fill:#F4F4F8}</style>
+<rect x="2" y="2" width="756" height="576" rx="26" fill="#12121C" stroke="#33334A" stroke-width="2"/>
+<text x="28" y="52" class="h" text-anchor="start">Controls</text>
+<text x="250" y="92" class="m" text-anchor="start">Left hand</text>
+<text x="408" y="92" class="m" text-anchor="start">Right hand</text>
+<circle cx="304" cy="170" r="66" fill="none" stroke="#3A3A4D" stroke-width="9"/><rect x="268" y="230" width="64" height="150" rx="30" fill="#2A2A3A"/><rect x="250" y="128" width="100" height="142" rx="46" fill="#2A2A3A" stroke="#55556B" stroke-width="2"/><rect x="232" y="150" width="16" height="60" rx="8" fill="#8B5CF6"/><rect x="234" y="235" width="16" height="80" rx="8" fill="#2DD4BF"/><circle cx="300" cy="172" r="22" fill="#15151F"/><circle cx="300" cy="172" r="13" fill="#55556B"/><circle cx="322" cy="218" r="16" fill="#4B5563"/><circle cx="284" cy="248" r="16" fill="#4B5563"/><text x="322" y="225" text-anchor="middle" class="b">Y</text><text x="284" y="255" text-anchor="middle" class="b">X</text><circle cx="300" cy="295" r="15" fill="none" stroke="#F59E0B" stroke-width="3"/><circle cx="300" cy="295" r="9" fill="#F59E0B"/><line x1="228" y1="338" x2="286" y2="302" stroke="#F59E0B" stroke-width="2"/>
+<circle cx="456" cy="170" r="66" fill="none" stroke="#3A3A4D" stroke-width="9"/><rect x="428" y="230" width="64" height="150" rx="30" fill="#2A2A3A"/><rect x="410" y="128" width="100" height="142" rx="46" fill="#2A2A3A" stroke="#55556B" stroke-width="2"/><rect x="512" y="150" width="16" height="60" rx="8" fill="#8B5CF6"/><rect x="510" y="235" width="16" height="80" rx="8" fill="#2DD4BF"/><circle cx="460" cy="172" r="22" fill="#15151F"/><circle cx="460" cy="172" r="13" fill="#55556B"/><circle cx="438" cy="218" r="16" fill="#4B5563"/><circle cx="476" cy="248" r="16" fill="#4B5563"/><text x="438" y="225" text-anchor="middle" class="b">B</text><text x="476" y="255" text-anchor="middle" class="b">A</text>
+<text x="222" y="160" class="t" text-anchor="end">Index trigger</text>
+<text x="222" y="184" class="s" text-anchor="end">closes the hand</text>
+<text x="222" y="250" class="t" text-anchor="end">Grip</text>
+<text x="222" y="274" class="s" text-anchor="end">both: arms follow</text>
+<text x="222" y="298" class="s" text-anchor="end">let go: pause</text>
+<text x="538" y="160" class="t" text-anchor="start">Index trigger</text>
+<text x="538" y="184" class="s" text-anchor="start">closes the hand</text>
+<text x="538" y="250" class="t" text-anchor="start">Grip</text>
+<text x="538" y="274" class="s" text-anchor="start">both: arms follow</text>
+<text x="538" y="298" class="s" text-anchor="start">let go: pause</text>
+<text x="222" y="345" class="w" text-anchor="end">Menu, hold 1 s</text>
+<text x="222" y="369" class="ws" text-anchor="end">arms go home</text>
+<line x1="28" y1="398" x2="732" y2="398" stroke="#33334A"/>
+<text x="28" y="430" class="r" text-anchor="start">X + Y + A + B together, then let go</text>
+<text x="28" y="456" class="rs" text-anchor="start">Calibrate. Stand in the robot's pose first.</text>
+<text x="28" y="486" class="r" text-anchor="start">Y + left trigger, or B + right trigger</text>
+<text x="28" y="512" class="rs" text-anchor="start">Next hand gesture.</text>
+<text x="28" y="542" class="r" text-anchor="start">Leave</text>
+<text x="28" y="568" class="rs" text-anchor="start">Point at Leave, hold the trigger 2 s. Both grips released.</text>
+</svg>

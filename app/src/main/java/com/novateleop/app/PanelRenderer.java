@@ -62,10 +62,13 @@ final class PanelRenderer {
             new Spec(STATUS, 600, 170, -0.40f, -0.50f, 0.45f, false),
             new Spec(SESSION, 600, 170, -0.40f, -0.31f, 0.45f, false),
             new Spec(TOOLS, 600, 120, 0.40f, -0.50f, 0.45f, true),
-            new Spec(HELP, 700, 470, 0.52f, 0.02f, 0.50f, false),
+            new Spec(HELP, 760, 580, 0.54f, 0.02f, 0.54f, false),
             new Spec(ASK, 600, 190, 0.40f, -0.33f, 0.45f, true),
             new Spec(DEV, 600, 380, -0.56f, 0.12f, 0.45f, false),
     };
+    private static final long MENU_HOLD_MS = 1000;
+    private long menuSince = -1;
+    private boolean menuFired;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int cSurface, cText, cMuted, cPrimary, cPrimaryLight, cDivider, cSuccess, cWarning, cError, cTertiary, cTonal;
@@ -170,7 +173,27 @@ final class PanelRenderer {
         fatalCode = (int) a[14];
         linkReopens = (long) a[15];
         session.update(buttons, PanelLogic.interactive(lGrip, rGrip));
+        long nowMs = SystemClock.elapsedRealtime();
+        boolean menuDown = (buttons & 64) != 0;
+        if (menuDown && menuSince < 0) {
+            menuSince = nowMs;
+            menuFired = false;
+        } else if (!menuDown) {
+            menuSince = -1;
+            menuFired = false;
+        }
+        if (menuSince >= 0 && !menuFired && nowMs - menuSince >= MENU_HOLD_MS) {
+            menuFired = true;                      // the headset code sends the command at the same moment
+            session.homeWasSent();
+            showNote("Arms sent home", 2500);
+        }
         dirty = true;
+    }
+
+    /** 0..1 while the left menu button is held towards the 1 s "arms home" shortcut, else 0. */
+    private float menuProgress() {
+        if (menuSince < 0 || menuFired) return 0f;
+        return Math.min(1f, (SystemClock.elapsedRealtime() - menuSince) / (float) MENU_HOLD_MS);
     }
 
     synchronized void setLink(String state, String word) {
@@ -374,8 +397,17 @@ final class PanelRenderer {
         card(c, s.w, s.h);
         label(c, "Session, from the buttons of this app", 24, 44, 24, cMuted, false);
         label(c, session.line(), 24, 90, 32, cText, true);
-        label(c, "The robot does not report back: calibration and", 24, 128, 22, cMuted, false);
-        label(c, "its own state are not known here.", 24, 156, 22, cMuted, false);
+        float mp = menuProgress();
+        if (mp > 0f) {
+            label(c, "Holding Menu: arms go home", 24, 128, 22, cWarning, true);
+            fill.setColor(cTonal);
+            c.drawRoundRect(new RectF(24, 138, s.w - 24, 158), 10, 10, fill);
+            fill.setColor(cWarning);
+            c.drawRoundRect(new RectF(24, 138, 24 + (s.w - 48) * mp, 158), 10, 10, fill);
+        } else {
+            label(c, "The robot does not report back: calibration and", 24, 128, 22, cMuted, false);
+            label(c, "its own state are not known here.", 24, 156, 22, cMuted, false);
+        }
     }
 
     private void drawTools(Spec s) {
@@ -402,25 +434,98 @@ final class PanelRenderer {
     private void drawHelp(Spec s) {
         Canvas c = s.canvas;
         card(c, s.w, s.h);
-        label(c, "Controls", 28, 56, 36, cText, true);
-        String[] lines = {
-                "X + Y + A + B together, then release",
-                "   calibrate (stand in the robot's pose)",
-                "Hold both grips",
-                "   the arms follow you; let go to pause",
-                "Index trigger: close the hand",
-                "Y + left trigger, B + right trigger",
-                "   next hand gesture",
-                "Left menu button held 1 s",
-                "   arms back to the start position",
-                "Leave: point at Leave, hold trigger 2 s",
-                "   (only with both grips released)",
+        label(c, "Controls", 28, 52, 34, cText, true);
+        label(c, "Left hand", 300 - 50, 92, 22, cMuted, true);
+        label(c, "Right hand", 460 - 52, 92, 22, cMuted, true);
+        controller(c, 300, 110, true);
+        controller(c, 460, 110, false);
+        // labels beside the trigger, grip and menu button
+        rlabel(c, "Index trigger", 222, 160, 22, cText, true);
+        rlabel(c, "closes the hand", 222, 184, 20, cMuted, false);
+        rlabel(c, "Grip", 222, 250, 22, cText, true);
+        rlabel(c, "both: arms follow", 222, 274, 20, cMuted, false);
+        rlabel(c, "let go: pause", 222, 298, 20, cMuted, false);
+        rlabel(c, "Menu, hold 1 s", 222, 345, 22, cWarning, true);
+        rlabel(c, "arms go home", 222, 369, 20, cWarning, false);
+        label(c, "Index trigger", 538, 160, 22, cText, true);
+        label(c, "closes the hand", 538, 184, 20, cMuted, false);
+        label(c, "Grip", 538, 250, 22, cText, true);
+        label(c, "both: arms follow", 538, 274, 20, cMuted, false);
+        label(c, "let go: pause", 538, 298, 20, cMuted, false);
+        String[][] rows = {
+                {"X + Y + A + B together, then let go", "Calibrate. Stand in the robot's pose first."},
+                {"Y + left trigger, or B + right trigger", "Next hand gesture."},
+                {"Leave", "Point at Leave, hold the trigger 2 s. Both grips released."},
         };
-        float y = 100;
-        for (String l : lines) {
-            boolean sub = l.startsWith("   ");
-            label(c, sub ? l.trim() : l, sub ? 52 : 28, y, 26, sub ? cMuted : cText, false);
-            y += 33;
+        float y = 420;
+        fill.setColor(cDivider);
+        c.drawRect(28, y - 22, s.w - 28, y - 21, fill);
+        for (String[] r : rows) {
+            label(c, r[0], 28, y + 10, 24, cText, true);
+            label(c, r[1], 28, y + 36, 21, cMuted, false);
+            y += 56;
+        }
+    }
+
+    private void rlabel(Canvas c, String s, float xRight, float y, float size, int color, boolean bold) {
+        text.setTextSize(size);
+        text.setFakeBoldText(bold);
+        text.setColor(color);
+        c.drawText(s, xRight - text.measureText(s), y, text);
+    }
+
+    /** One controller, front view. The trigger and grip tabs sit on the outer side; the Menu button only on the left. */
+    private void controller(Canvas c, float cx, float top, boolean left) {
+        float out = left ? -1f : 1f;                      // outer side
+        // tracking ring behind the head
+        fill.setStyle(Paint.Style.STROKE);
+        fill.setStrokeWidth(9);
+        fill.setColor(0xFF3A3A4D);
+        c.drawCircle(cx - out * 4, top + 60, 66, fill);
+        fill.setStyle(Paint.Style.FILL);
+        // handle and head
+        fill.setColor(0xFF2A2A3A);
+        c.drawRoundRect(new RectF(cx - 32, top + 120, cx + 32, top + 270), 30, 30, fill);
+        c.drawRoundRect(new RectF(cx - 50, top + 18, cx + 50, top + 160), 46, 46, fill);
+        fill.setStyle(Paint.Style.STROKE);
+        fill.setStrokeWidth(2);
+        fill.setColor(0xFF55556B);
+        c.drawRoundRect(new RectF(cx - 50, top + 18, cx + 50, top + 160), 46, 46, fill);
+        fill.setStyle(Paint.Style.FILL);
+        // trigger (purple) and grip (teal) tabs on the outer side
+        float tx = out < 0 ? cx - 68 : cx + 52;
+        fill.setColor(cPrimary);
+        c.drawRoundRect(new RectF(tx, top + 40, tx + 16, top + 100), 8, 8, fill);
+        fill.setColor(cSuccess);
+        c.drawRoundRect(new RectF(tx + (out < 0 ? 2 : -2), top + 125, tx + (out < 0 ? 18 : 14), top + 205), 8, 8, fill);
+        // thumbstick
+        fill.setColor(0xFF15151F);
+        c.drawCircle(cx, top + 62, 22, fill);
+        fill.setColor(0xFF55556B);
+        c.drawCircle(cx, top + 62, 13, fill);
+        // face buttons
+        float ux = cx + (left ? 22 : -22), lx2 = cx + (left ? -16 : 16);
+        String up = left ? "Y" : "B", lo = left ? "X" : "A";
+        fill.setColor(cTertiary);
+        c.drawCircle(ux, top + 108, 16, fill);
+        c.drawCircle(lx2, top + 138, 16, fill);
+        text.setTextSize(20);
+        text.setFakeBoldText(true);
+        text.setColor(cText);
+        c.drawText(up, ux - text.measureText(up) / 2, top + 115, text);
+        c.drawText(lo, lx2 - text.measureText(lo) / 2, top + 145, text);
+        if (left) {
+            // Menu button: amber, with a ring so it stands out; its label has a leader line
+            fill.setStyle(Paint.Style.STROKE);
+            fill.setStrokeWidth(3);
+            fill.setColor(cWarning);
+            c.drawCircle(cx, top + 185, 15, fill);
+            fill.setStyle(Paint.Style.FILL);
+            c.drawCircle(cx, top + 185, 9, fill);
+            fill.setStrokeWidth(2);
+            fill.setStyle(Paint.Style.STROKE);
+            c.drawLine(228, top + 228, cx - 14, top + 192, fill);
+            fill.setStyle(Paint.Style.FILL);
         }
     }
 
