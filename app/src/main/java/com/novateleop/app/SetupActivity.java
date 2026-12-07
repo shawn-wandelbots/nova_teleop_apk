@@ -144,7 +144,7 @@ public class SetupActivity extends Activity {
         selectedKey = lastKey;
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         settingsOpen = sp.getBoolean("settings_open", false);
-        settingsBottom = sp.getBoolean("settings_bottom", false);
+        settingsBottom = sp.getBoolean("settings_bottom", true);
         showSettings();
         applySettingsLayout();
         refreshList();

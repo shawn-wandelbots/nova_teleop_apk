@@ -43,7 +43,14 @@ bool Sender::start(const std::string& ip, int port, double rate_hz, double stale
     dst_.sin_port = htons(static_cast<uint16_t>(port));
     if (inet_pton(AF_INET, ip.c_str(), &dst_.sin_addr) != 1) return fail("inet_pton failed");
     std::string open_err;
-    if (!open_socket(&open_err)) return fail(open_err);
+    if (!open_socket(&open_err)) {
+        // No network yet (Wi-Fi down, address not assigned): start anyway. The send loop opens the
+        // socket again as soon as sending is possible, so the headset can come up before the network.
+        if (errno != ENETUNREACH && errno != ENETDOWN && errno != EHOSTUNREACH && errno != EADDRNOTAVAIL)
+            return fail(open_err);
+        LOGW("send socket not opened yet (%s): will retry", open_err.c_str());
+        reopen_requested_.store(true);
+    }
 
     // Random per sender start, as WIRE_FORMAT.md requires.
     session_ = 0;
@@ -185,6 +192,7 @@ void Sender::run() {
         f.t_send_ns = wall_ns();
         size_t n = ntb::pack(f, buf, sizeof(buf));
         if (n == 0) continue;
+        errno = ENETDOWN;  // no socket yet: counts as a send failure and triggers a re-open below
         ssize_t r = fd_ >= 0 ? send(fd_, buf, n, 0) : -1;
         if (r == static_cast<ssize_t>(n)) {
             logged_errors = 0;

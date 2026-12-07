@@ -174,9 +174,10 @@ final class PanelRenderer {
     }
 
     synchronized void setLink(String state, String word) {
-        if (!state.equals(link) || !word.equals(this.word)) dirty = true;
+        String w = word == null ? "" : word;
+        if (!state.equals(link) || !w.equals(this.word)) dirty = true;
         link = state;
-        this.word = word == null ? "" : word;
+        this.word = w;
     }
 
     synchronized long sendErrors() {
