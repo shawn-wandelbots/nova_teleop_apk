@@ -169,7 +169,13 @@ over passthrough (the Android code draws them into pictures, the native code sho
   "DEV" in dev mode.
 - **Session:** what the app can know from its own buttons. The robot does not report back, so
   calibration and the robot's own state are not known here.
-- **Tools:** Arms home (asks first), Help, Leave.
+- **Tools:** Arms home (asks first), Help, Panels, Leave.
+- **Panels hide while an arm moves.** As soon as a grip is pressed firmly (one grip with No
+  sensors, both grips otherwise) the panels disappear, so only the small status square in the
+  middle stays. They come back about half a second after both grips are released. **Panels**
+  opens a list where you tick the panels that should stay visible (Status, Session, Help, and
+  the DEV readout in dev mode); the headset remembers the choice. Arms home and Leave never show
+  while an arm moves; holding Menu still shows its bar.
 - **Help:** the robot controls as a picture of both controllers (below), shown at the start, then
   hidden. Call it back with Help.
 - **Status in No sensors mode:** the tracking chip says "no sensors: arms only" instead of the

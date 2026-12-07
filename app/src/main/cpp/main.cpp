@@ -50,7 +50,7 @@ enum class Passthrough { Off, AlphaBlend, Fb };
 // over with nativeSetPanel(). This side shows them as OpenXR quad layers (head-locked, so they are
 // readable in passthrough) and reports where the controller ray hits a panel (nativeSetPanel's
 // geometry is the single source of truth for that). Nothing here ever sends anything to the robot.
-constexpr int kMaxPanels = 6;
+constexpr int kMaxPanels = 8;
 constexpr float kGripReleased = 0.15f;  // same limit as PanelLogic.GRIP_RELEASED
 
 struct PanelSlot {

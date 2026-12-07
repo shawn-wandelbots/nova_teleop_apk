@@ -105,4 +105,80 @@ public final class PanelLogic {
 
     public static final String SESSION_NOTE =
             "The robot does not report back, so calibration and the robot's own state are not known here.";
+
+    /** A grip pressed at least this far makes an arm follow (both grips, or one grip with No sensors). */
+    public static final float GRIP_HELD = 0.5f;
+    /** Panels come back this long after both grips were let go, so a short release does not flash them. */
+    public static final long SHOW_AGAIN_MS = 600;
+
+    /**
+     * Hides the panels while an arm follows the operator: from the moment either grip is pressed
+     * firmly until both grips have been released for {@link #SHOW_AGAIN_MS}. Panels can only be
+     * operated with both grips released anyway, so nothing is lost while they are hidden.
+     */
+    public static final class AutoHide {
+        private boolean moving;
+        private long releasedSince = -1;
+
+        /** Returns true while the panels should be hidden. */
+        public boolean update(long now, float leftGrip, float rightGrip) {
+            if (leftGrip >= GRIP_HELD || rightGrip >= GRIP_HELD) {
+                moving = true;
+                releasedSince = -1;
+            } else if (moving && interactive(leftGrip, rightGrip)) {
+                if (releasedSince < 0) releasedSince = now;
+                if (now - releasedSince >= SHOW_AGAIN_MS) moving = false;
+            } else {
+                releasedSince = -1;               // half pressed: neither moving for sure nor released
+            }
+            return moving;
+        }
+    }
+
+    /**
+     * Which panels stay visible while an arm follows ("pinned"), chosen in the Panels list and
+     * remembered between runs. Stored as a comma-separated list of panel names.
+     */
+    public static final class Pins {
+        public static final String[] NAMES = {"status", "session", "help", "dev"};
+        private final boolean[] on = new boolean[NAMES.length];
+
+        public boolean pinned(String name) {
+            int i = index(name);
+            return i >= 0 && on[i];
+        }
+
+        public void toggle(String name) {
+            int i = index(name);
+            if (i >= 0) on[i] = !on[i];
+        }
+
+        public String toText() {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < NAMES.length; i++) {
+                if (!on[i]) continue;
+                if (sb.length() > 0) sb.append(',');
+                sb.append(NAMES[i]);
+            }
+            return sb.toString();
+        }
+
+        /** Unknown names are ignored. */
+        public static Pins fromText(String text) {
+            Pins p = new Pins();
+            if (text == null) return p;
+            for (String part : text.split(",")) {
+                int i = index(part.trim());
+                if (i >= 0) p.on[i] = true;
+            }
+            return p;
+        }
+
+        private static int index(String name) {
+            for (int i = 0; i < NAMES.length; i++) {
+                if (NAMES[i].equals(name)) return i;
+            }
+            return -1;
+        }
+    }
 }

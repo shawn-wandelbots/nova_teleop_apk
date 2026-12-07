@@ -26,7 +26,7 @@ import java.util.Locale;
  *   3 help (right)        4 ask / leaving bar (above the tools, pointer)   5 DEV readout (left, dev mode only)
  */
 final class PanelRenderer {
-    static final int STATUS = 0, SESSION = 1, TOOLS = 2, HELP = 3, ASK = 4, DEV = 5;
+    static final int STATUS = 0, SESSION = 1, TOOLS = 2, HELP = 3, ASK = 4, DEV = 5, PICK = 6;
     private static final float Z = -1.2f;
 
     /** What the panel needs to know, set by TeleopActivity. */
@@ -63,10 +63,11 @@ final class PanelRenderer {
     private final Spec[] specs = {
             new Spec(STATUS, 600, 170, -0.40f, -0.50f, 0.45f, false),
             new Spec(SESSION, 600, 170, -0.40f, -0.31f, 0.45f, false),
-            new Spec(TOOLS, 600, 120, 0.40f, -0.50f, 0.45f, true),
+            new Spec(TOOLS, 700, 120, 0.42f, -0.50f, 0.52f, true),
             new Spec(HELP, 760, 636, 0.54f, 0.02f, 0.54f, false),
             new Spec(ASK, 600, 190, 0.40f, -0.33f, 0.45f, true),
             new Spec(DEV, 600, 380, -0.56f, 0.12f, 0.45f, false),
+            new Spec(PICK, 600, 420, 0.42f, -0.18f, 0.45f, true),
     };
     private static final long MENU_HOLD_MS = 1000;
     private long menuSince = -1;
@@ -100,6 +101,11 @@ final class PanelRenderer {
     private final PanelLogic.SessionTracker session = new PanelLogic.SessionTracker();
     private float holdProgress;
     private boolean dirty = true;
+    private final PanelLogic.AutoHide autoHide = new PanelLogic.AutoHide();
+    private boolean moving;            // an arm follows: only pinned panels are shown
+    private boolean pickOn;            // the Panels list is open
+    private PanelLogic.Pins pins = new PanelLogic.Pins();
+    private static final String PREFS = "panels", PREF_PINS = "pinned";
     private Runnable onLeave;
     private Runnable onHome;
 
@@ -136,6 +142,9 @@ final class PanelRenderer {
         running = true;
         helpOn = true;
         helpUntil = SystemClock.elapsedRealtime() + 15000;     // shown at entry, then hidden
+        synchronized (this) {
+            pins = PanelLogic.Pins.fromText(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_PINS, ""));
+        }
         handler.post(frame);
     }
 
@@ -176,6 +185,9 @@ final class PanelRenderer {
         linkReopens = (long) a[15];
         session.update(buttons, PanelLogic.interactive(lGrip, rGrip));
         long nowMs = SystemClock.elapsedRealtime();
+        boolean m = autoHide.update(nowMs, lGrip, rGrip);
+        if (m && !moving) pickOn = false;           // the list closes when an arm starts to follow
+        moving = m;
         boolean menuDown = (buttons & 64) != 0;
         if (menuDown && menuSince < 0) {
             menuSince = nowMs;
@@ -236,7 +248,7 @@ final class PanelRenderer {
                 // hold to leave
                 if (leavingSince < 0) {
                     float before = holdProgress;
-                    holdProgress = hold.update(now, hov == 2, ptrTrigger, interactive);
+                    holdProgress = hold.update(now, hov == 3, ptrTrigger, interactive);
                     if (hold.fired()) {
                         leavingSince = now;
                         leave = true;
@@ -249,6 +261,19 @@ final class PanelRenderer {
                     } else if (hov == 1) {
                         helpOn = !helpOn;
                         helpUntil = helpOn ? now + 20000 : 0;
+                        if (helpOn) pickOn = false;
+                    } else if (hov == 2) {
+                        pickOn = !pickOn;
+                        if (pickOn) helpOn = false;           // they share the space on the right
+                    } else if (ptrPanel == PICK && ptrInteractive) {
+                        int r = pickRowAt(ptrU, ptrV);
+                        if (r >= 0 && r < pickNames().length) {
+                            pins.toggle(pickNames()[r]);
+                            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                                    .putString(PREF_PINS, pins.toText()).apply();
+                        } else if (r == PICK_DONE) {
+                            pickOn = false;
+                        }
                     } else if (ptrPanel == ASK) {
                         int b = askButtonAt(ptrU, ptrV);
                         if (b == 0 && home.pressConfirm(now)) {
@@ -285,12 +310,28 @@ final class PanelRenderer {
     };
 
     // button rectangles, in panel pixels (TOOLS 600x120, ASK 600x190)
-    private static final RectF[] TOOL_BTN = {new RectF(16, 20, 226, 100), new RectF(236, 20, 366, 100), new RectF(376, 20, 584, 100)};
+    private static final RectF[] TOOL_BTN = {new RectF(16, 20, 196, 100), new RectF(206, 20, 316, 100),
+            new RectF(326, 20, 476, 100), new RectF(486, 20, 684, 100)};
+    // Panels list (PICK 600x420): one row per panel that can be pinned, then "Done"
+    private static final int PICK_DONE = 99, PICK_ROW_TOP = 96, PICK_ROW_H = 62;
+
+    private String[] pickNames() {
+        return info.dev ? new String[] {"status", "session", "help", "dev"} : new String[] {"status", "session", "help"};
+    }
+
+    private int pickRowAt(float u, float v) {
+        float y = v * 420, x = u * 600;
+        if (x < 16 || x > 584) return -1;
+        if (y >= 340 && y <= 404 && x >= 384) return PICK_DONE;
+        if (y < PICK_ROW_TOP) return -1;
+        int r = (int) ((y - PICK_ROW_TOP) / PICK_ROW_H);
+        return r < pickNames().length ? r : -1;
+    }
     private static final RectF[] ASK_BTN = {new RectF(16, 100, 296, 176), new RectF(304, 100, 584, 176)};
 
     private static int toolButtonAt(float u, float v) {
         for (int i = 0; i < TOOL_BTN.length; i++) {
-            if (TOOL_BTN[i].contains(u * 600, v * 120)) return i;
+            if (TOOL_BTN[i].contains(u * 700, v * 120)) return i;
         }
         return -1;
     }
@@ -306,16 +347,34 @@ final class PanelRenderer {
 
     private void drawAll() {
         long now = SystemClock.elapsedRealtime();
-        boolean asking, leaving;
+        boolean asking, leaving, moving, menuHeld, helpVisible, pickVisible;
+        PanelLogic.Pins pins;
+        String note;
         synchronized (this) {
             asking = home.asking(now);
             leaving = leavingSince >= 0;
+            moving = this.moving;
+            menuHeld = menuSince >= 0;
+            helpVisible = helpOn;
+            pickVisible = pickOn;
+            pins = this.pins;
+            note = this.note;
         }
         for (Spec s : specs) {
             boolean visible = true;
-            if (s.id == HELP) visible = helpOn;
+            if (s.id == HELP) visible = helpVisible;
             if (s.id == DEV) visible = info.dev;
             if (s.id == ASK) visible = asking || leaving || note.length() > 0;
+            if (s.id == PICK) visible = pickVisible && !leaving;
+            if (moving && !leaving) {
+                // An arm follows: only pinned panels stay. Holding Menu for "arms home" shows its bar and note.
+                if (s.id == STATUS) visible &= pins.pinned("status");
+                else if (s.id == SESSION) visible &= pins.pinned("session") || menuHeld;
+                else if (s.id == HELP) visible &= pins.pinned("help");
+                else if (s.id == DEV) visible &= pins.pinned("dev");
+                else if (s.id == ASK) visible &= note.length() > 0 && !asking;
+                else visible = false;           // tools and the Panels list: they cannot be used now anyway
+            }
             if (s.bmp == null) {
                 s.bmp = Bitmap.createBitmap(s.w, s.h, Bitmap.Config.ARGB_8888);
                 s.canvas = new Canvas(s.bmp);
@@ -331,6 +390,7 @@ final class PanelRenderer {
                         case HELP: drawHelp(s); break;
                         case ASK: drawAsk(s, asking, leaving); break;
                         case DEV: drawDev(s); break;
+                        case PICK: drawPick(s); break;
                         default: break;
                     }
                     drawCursor(s);
@@ -418,12 +478,13 @@ final class PanelRenderer {
         Canvas c = s.canvas;
         card(c, s.w, s.h);
         int hov = ptrPanel == TOOLS && ptrInteractive ? toolButtonAt(ptrU, ptrV) : -1;
-        String[] names = {"Arms home", "Help", "Leave"};
-        for (int i = 0; i < 3; i++) {
+        String[] names = {"Arms home", "Help", "Panels", "Leave"};
+        for (int i = 0; i < names.length; i++) {
             RectF r = TOOL_BTN[i];
-            fill.setColor(hov == i ? cPrimary : cTonal);
+            boolean open = (i == 1 && helpOn) || (i == 2 && pickOn);
+            fill.setColor(hov == i ? cPrimary : open ? ((cPrimary & 0x00FFFFFF) | 0x80000000) : cTonal);
             c.drawRoundRect(r, 16, 16, fill);
-            if (i == 2 && holdProgress > 0f) {
+            if (i == 3 && holdProgress > 0f) {
                 fill.setColor(cPrimary);
                 c.drawRoundRect(new RectF(r.left, r.top, r.left + (r.width() * holdProgress), r.bottom), 16, 16, fill);
             }
@@ -564,6 +625,38 @@ final class PanelRenderer {
             return;
         }
         label(c, note, 28, 100, 36, cText, true);
+    }
+
+    private void drawPick(Spec s) {
+        Canvas c = s.canvas;
+        card(c, s.w, s.h);
+        label(c, "Panels while an arm moves", 24, 48, 30, cText, true);
+        label(c, "Ticked panels stay visible. The rest hide.", 24, 80, 22, cMuted, false);
+        int hov = ptrPanel == PICK && ptrInteractive ? pickRowAt(ptrU, ptrV) : -1;
+        String[] names = pickNames();
+        String[] titles = {"Status", "Session", "Help", "DEV readout"};
+        for (int i = 0; i < names.length; i++) {
+            float top = PICK_ROW_TOP + i * PICK_ROW_H;
+            RectF r = new RectF(16, top + 4, 584, top + PICK_ROW_H - 4);
+            fill.setColor(hov == i ? cTonal : ((cTonal & 0x00FFFFFF) | 0x60000000));
+            c.drawRoundRect(r, 14, 14, fill);
+            boolean on = pins.pinned(names[i]);
+            RectF box = new RectF(r.left + 16, r.centerY() - 16, r.left + 48, r.centerY() + 16);
+            fill.setColor(on ? cPrimary : cDivider);
+            c.drawRoundRect(box, 8, 8, fill);
+            if (on) label(c, "\u2713", box.left + 6, box.bottom - 7, 26, cText, true);
+            label(c, titles[i], r.left + 64, r.centerY() + 9, 26, cText, false);
+            label(c, on ? "stays" : "hides", r.right - 90, r.centerY() + 9, 22, on ? cPrimaryLight : cMuted, false);
+        }
+        RectF done = new RectF(384, 340, 584, 404);
+        fill.setColor(hov == PICK_DONE ? cPrimary : cTonal);
+        c.drawRoundRect(done, 16, 16, fill);
+        text.setTextSize(28);
+        text.setFakeBoldText(true);
+        text.setColor(cText);
+        c.drawText("Done", done.centerX() - text.measureText("Done") / 2, done.centerY() + 10, text);
+        label(c, "Arms home and Leave", 24, 362, 20, cMuted, false);
+        label(c, "never show while moving.", 24, 388, 20, cMuted, false);
     }
 
     private void drawDev(Spec s) {
