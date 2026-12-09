@@ -27,6 +27,12 @@ final class WebSession {
     private int session;
     private int commandCounter;
     private volatile DiscoveryScanner.SocketHook hook;
+    /** Sent in the options message with every hello; can change during the session ({@link #setTilt}). */
+    private volatile int tiltDeg;
+    /** The robot's last state datagram (answer to a hello), and when it came (elapsedRealtime ms). */
+    private volatile int robotState = -1;
+    private volatile long robotStateAt;
+    private volatile boolean kick;
 
     static WebSession get() {
         return INSTANCE;
@@ -48,6 +54,8 @@ final class WebSession {
         this.session = session;
         this.hook = hook;
         commandCounter = random.nextInt(256);
+        this.tiltDeg = tiltDeg;
+        robotState = -1;
         running = true;
         thread = new Thread(new Runnable() {
             @Override
@@ -57,8 +65,6 @@ final class WebSession {
                 String addrFor = null;
                 try {
                     byte[] hello = WebSessionCodec.pack(WebSessionCodec.HELLO, session, w, headMode);
-                    // Sent with every hello. Older robot code does not know this kind and ignores it.
-                    byte[] options = WebSessionCodec.options(session, w, tiltDeg, noSensors);
                     while (running) {
                         try {
                             // The robot's address can change while the session lives (retarget): the same
@@ -79,6 +85,8 @@ final class WebSession {
                                 if (h != null) h.configure(socket);
                             }
                             if (addr != null) {
+                                // Sent with every hello. Older robot code does not know this kind and ignores it.
+                                byte[] options = WebSessionCodec.options(session, w, WebSession.this.tiltDeg, noSensors);
                                 socket.send(new DatagramPacket(hello, hello.length, addr, WebSessionCodec.DEFAULT_PORT));
                                 socket.send(new DatagramPacket(options, options.length, addr, WebSessionCodec.DEFAULT_PORT));
                             }
@@ -88,15 +96,38 @@ final class WebSession {
                             if (socket != null) socket.close();
                             socket = null;
                         }
-                        synchronized (wake) {
-                            if (!reopen && running) {
-                                try {
-                                    wake.wait(1000);
-                                } catch (InterruptedException e) {
-                                    break;
+                        // About a second until the next hello. Meanwhile the robot's answers are read
+                        // (state datagrams, NTC1 kind 5) on the same socket the hello went out on.
+                        long until = android.os.SystemClock.elapsedRealtime() + 1000;
+                        byte[] in = new byte[64];
+                        while (running && !reopen && !kick && android.os.SystemClock.elapsedRealtime() < until) {
+                            DatagramSocket sock = socket;
+                            if (sock == null) {
+                                synchronized (wake) {
+                                    try {
+                                        wake.wait(200);
+                                    } catch (InterruptedException e) {
+                                        break;
+                                    }
                                 }
+                                continue;
+                            }
+                            try {
+                                sock.setSoTimeout(200);
+                                DatagramPacket p = new DatagramPacket(in, in.length);
+                                sock.receive(p);
+                                int st = WebSessionCodec.parseState(p.getData(), p.getLength(), session, w);
+                                if (st >= 0) {
+                                    robotState = st;
+                                    robotStateAt = android.os.SystemClock.elapsedRealtime();
+                                }
+                            } catch (java.net.SocketTimeoutException e) {
+                                // nothing this time
+                            } catch (java.io.IOException e) {
+                                break;              // the send side notices a dead socket and reopens it
                             }
                         }
+                        kick = false;
                     }
                     if (socket == null) {
                         socket = new DatagramSocket();
@@ -140,6 +171,28 @@ final class WebSession {
         synchronized (wake) {
             wake.notifyAll();
         }
+    }
+
+    /**
+     * New head tilt for "set position", during the session: sent at once (same session id and word,
+     * so the control page stays unlocked) and with every hello after that.
+     */
+    synchronized void setTilt(int deg) {
+        if (thread == null) return;
+        tiltDeg = deg;
+        kick = true;
+        synchronized (wake) {
+            wake.notifyAll();
+        }
+    }
+
+    /**
+     * State bits of the robot's last answer (WebSessionCodec.STATE_*), or -1 when none came in
+     * the last 3 seconds (older robot code never answers).
+     */
+    int robotState() {
+        int st = robotState;
+        return st >= 0 && android.os.SystemClock.elapsedRealtime() - robotStateAt < 3000 ? st : -1;
     }
 
     synchronized String robotIp() {

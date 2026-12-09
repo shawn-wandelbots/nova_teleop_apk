@@ -3,6 +3,7 @@ import com.novateleop.discovery.BridgeInfo;
 import com.novateleop.discovery.KnownRobots;
 import com.novateleop.discovery.LinkMonitor;
 import com.novateleop.discovery.PanelLogic;
+import com.novateleop.discovery.WebSessionCodec;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -167,7 +168,36 @@ public final class OperatorHostTest {
         check(!c.pressConfirm(PanelLogic.CONFIRM_WINDOW_MS + 1), "ask expires");
     }
 
+    static void robotStateAndTilt() {
+        check(PanelLogic.robotView(-1, true) == null, "no state: the old text stays");
+        int u = WebSessionCodec.STATE_UNLOCKED, t = WebSessionCodec.STATE_TELEOP, l = WebSessionCodec.STATE_LIVE,
+                f = WebSessionCodec.STATE_FRAMES, ck = WebSessionCodec.STATE_CALIB_KNOWN, c = WebSessionCodec.STATE_CALIBRATED,
+                ik = WebSessionCodec.STATE_INCR_KNOWN, i = WebSessionCodec.STATE_INCREMENTAL,
+                hk = WebSessionCodec.STATE_HEAD_KNOWN;
+        check(PanelLogic.robotView(0, true).line2.contains("type the word"), "first: the word");
+        check(PanelLogic.robotView(u, true).line2.contains("Start teleoperation mode"), "then: teleop mode");
+        check(PanelLogic.robotView(u | t, true).line2.contains("Go live"), "then: go live");
+        check(PanelLogic.robotView(u | t | l, true).line2.contains("no frames"), "no frames");
+        check(PanelLogic.robotView(u | t | l | f | ck, true).line2.contains("calibrate"), "then: calibrate");
+        PanelLogic.RobotView v = PanelLogic.robotView(u | t | l | f | ck | c | ik, true);
+        check(v.warn && v.line2.contains("press X once"), "No sensors: X once when one arm per grip is off");
+        v = PanelLogic.robotView(u | t | l | f | ck | c | ik | i, true);
+        check(!v.warn && v.line2.contains("that arm follows") && v.line1.contains("1 arm/grip"), "ready, one arm per grip");
+        check(!PanelLogic.robotView(u | t | l | f | ck | c | ik, false).warn, "with trackers X is not asked for");
+        check(PanelLogic.robotView(u | t | l | f | hk, true).line1.contains("head not set"), "head not set");
+        check(!PanelLogic.robotView(u | t | l | f, true).warn, "nothing known about calibration: no warning");
+        PanelLogic.SessionTracker tr = new PanelLogic.SessionTracker();
+        check(tr.line(u | ck | c).equals("Paused, the robot is calibrated"), "title follows the robot's calibration");
+        check(tr.line(u | ck).equals("Not calibrated yet"), "robot says not calibrated");
+        check(tr.line(-1).equals("Not calibrated yet") && tr.line(u).equals("Not calibrated yet"), "no robot calibration: the buttons decide");
+        check(PanelLogic.nextTilt(0, 1) == 5 && PanelLogic.nextTilt(0, -1) == -5, "tilt steps of 5");
+        check(PanelLogic.nextTilt(60, 1) == 60 && PanelLogic.nextTilt(-30, -1) == -30, "tilt stays in range");
+        check(PanelLogic.tiltText(0).equals("level") && PanelLogic.tiltText(10).equals("10\u00b0 down")
+                && PanelLogic.tiltText(-5).equals("5\u00b0 up"), "tilt text");
+    }
+
     public static void main(String[] args) {
+        robotStateAndTilt();
         robotList();
         address();
         reconnect();

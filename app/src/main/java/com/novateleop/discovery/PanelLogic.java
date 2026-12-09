@@ -13,6 +13,66 @@ public final class PanelLogic {
     private PanelLogic() {}
 
     /** True when neither grip is held: the session is not running, so the panels may be operated. */
+    /** What the Session panel says about the robot, from its state datagram (NTC1 kind 5). */
+    public static final class RobotView {
+        public final String line1, line2;
+        /** line2 asks the operator to do something before the arms can follow */
+        public final boolean warn;
+
+        RobotView(String line1, String line2, boolean warn) {
+            this.line1 = line1;
+            this.line2 = line2;
+            this.warn = warn;
+        }
+    }
+
+    /** null when the robot sent no state (older robot code, or no answer for a while). */
+    public static RobotView robotView(int state, boolean noSensors) {
+        if (state < 0) return null;
+        StringBuilder l1 = new StringBuilder("Robot: ");
+        l1.append(has(state, WebSessionCodec.STATE_TELEOP) ? "teleop ON" : "teleop off");
+        l1.append(has(state, WebSessionCodec.STATE_LIVE) ? " \u00b7 live" : " \u00b7 test mode");
+        if (has(state, WebSessionCodec.STATE_CALIB_KNOWN))
+            l1.append(has(state, WebSessionCodec.STATE_CALIBRATED) ? " \u00b7 calibrated" : " \u00b7 not calibrated");
+        if (has(state, WebSessionCodec.STATE_INCR_KNOWN))
+            l1.append(has(state, WebSessionCodec.STATE_INCREMENTAL) ? " \u00b7 1 arm/grip" : " \u00b7 both arms");
+        if (has(state, WebSessionCodec.STATE_HEAD_KNOWN) && !has(state, WebSessionCodec.STATE_HEAD_OK))
+            l1.append(" \u00b7 head not set");
+        String next;
+        boolean warn = true;
+        if (!has(state, WebSessionCodec.STATE_UNLOCKED)) next = "Next: type the word on the control page";
+        else if (!has(state, WebSessionCodec.STATE_TELEOP)) next = "Next: Start teleoperation mode on the page";
+        else if (!has(state, WebSessionCodec.STATE_LIVE)) next = "Next: Go live on the page";
+        else if (!has(state, WebSessionCodec.STATE_FRAMES)) next = "The robot gets no frames from this headset";
+        else if (has(state, WebSessionCodec.STATE_CALIB_KNOWN) && !has(state, WebSessionCodec.STATE_CALIBRATED))
+            next = "Next: X + Y + A + B together to calibrate";
+        else if (noSensors && has(state, WebSessionCodec.STATE_INCR_KNOWN) && !has(state, WebSessionCodec.STATE_INCREMENTAL))
+            next = "Next: press X once (one arm per grip is off)";
+        else {
+            warn = false;
+            next = noSensors ? "Ready: hold a grip, that arm follows" : "Ready: hold both grips";
+        }
+        return new RobotView(l1.toString(), next, warn);
+    }
+
+    private static boolean has(int state, int bit) {
+        return (state & bit) != 0;
+    }
+
+    /** Head tilt step of the Head panel's Up / Down buttons, degrees. */
+    public static final int TILT_STEP = 5;
+
+    /** The tilt after one Up (step -1) or Down (step +1) press, kept inside the range the robot accepts. */
+    public static int nextTilt(int deg, int step) {
+        int t = deg + step * TILT_STEP;
+        return Math.max(TeleopSettings.MIN_TILT_DEG, Math.min(TeleopSettings.MAX_TILT_DEG, t));
+    }
+
+    /** How a tilt reads on the Head panel: "level", "10° down", "5° up". */
+    public static String tiltText(int deg) {
+        return deg == 0 ? "level" : deg > 0 ? deg + "\u00b0 down" : (-deg) + "\u00b0 up";
+    }
+
     public static boolean interactive(float leftGrip, float rightGrip) {
         return leftGrip < GRIP_RELEASED && rightGrip < GRIP_RELEASED;
     }
@@ -97,8 +157,17 @@ public final class PanelLogic {
         }
 
         public String line() {
-            if (running) return calibrationSeen ? "Session running (both grips held)" : "Grips held, but no calibration seen";
+            return line(-1);
+        }
+
+        /** The title line; robotState is the robot's STATE bits (or -1 when it does not report back). */
+        public String line(int robotState) {
+            boolean robotSays = robotState >= 0 && has(robotState, WebSessionCodec.STATE_CALIB_KNOWN);
+            boolean calibrated = robotSays ? has(robotState, WebSessionCodec.STATE_CALIBRATED) : calibrationSeen;
+            if (running) return calibrated ? "Session running (grips held)"
+                    : robotSays ? "Grips held, but the robot is not calibrated" : "Grips held, but no calibration seen";
             if (homeSent) return "Paused, arms sent home";
+            if (robotSays) return calibrated ? "Paused, the robot is calibrated" : "Not calibrated yet";
             return calibrationSeen ? "Paused, calibration was pressed" : "Not calibrated yet";
         }
     }

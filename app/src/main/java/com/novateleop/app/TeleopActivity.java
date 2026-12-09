@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.util.Log;
+import com.novateleop.discovery.TeleopSettings;
 
 /**
  * The immersive OpenXR activity. All work happens in libnova_teleop.so (main.cpp); this class
@@ -19,7 +20,7 @@ public class TeleopActivity extends NativeActivity {
     /** Intent extras understood by the native code (config.cpp keys). */
     static final String[] SETTING_KEYS = {"robot_ip", "robot_port", "rate_hz", "passthrough", "keep_running_unworn",
             "stale_ms", "pose_time", "body_require_tracked", "reference_space", "robot_label", "robot_dev",
-            "no_sensors"};
+            "no_sensors", "head_control", "head_tilt"};
 
     static {
         // The native code is started by NativeActivity itself; loading the same library here makes the
@@ -68,7 +69,25 @@ public class TeleopActivity extends NativeActivity {
         info.robotLabel = in != null && in.getStringExtra("robot_label") != null ? in.getStringExtra("robot_label") : "Robot";
         info.dev = in != null && in.getBooleanExtra("robot_dev", false);
         info.noSensors = in != null && in.getBooleanExtra("no_sensors", true);
+        info.headLocked = in != null && "locked".equals(in.getStringExtra("head_control"));
+        info.tiltDeg = in != null ? in.getIntExtra("head_tilt", 0) : 0;
         panels = new PanelRenderer(this, info);
+        panels.setTiltListener(new PanelRenderer.TiltListener() {
+            @Override
+            public void onTilt(int deg) {
+                // To the robot at once (same session, the page stays unlocked), and kept for next time.
+                WebSession.get().setTilt(deg);
+                java.io.File f = new java.io.File(getFilesDir(), TeleopSettings.FILE_NAME);
+                TeleopSettings s = TeleopSettings.load(f);
+                s.headTiltDeg = deg;
+                try {
+                    s.save(f);
+                } catch (java.io.IOException e) {
+                    Log.w(TAG, "head tilt: could not store it: " + e);
+                }
+                Log.i(TAG, "head tilt from the panel: " + deg + " deg");
+            }
+        });
         panels.setActions(new Runnable() {
             @Override
             public void run() {
@@ -91,6 +110,7 @@ public class TeleopActivity extends NativeActivity {
         public void run() {
             if (panels == null) return;
             panels.setLink(RobotLink.get().stateText(), WebSession.get().word());
+            panels.setRobotState(WebSession.get().robotState());
             ui.postDelayed(this, 500);
         }
     };

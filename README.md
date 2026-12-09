@@ -145,8 +145,8 @@ The setup screen is the app's launcher entry. It is for connecting to a live rob
   controllers, no motion trackers ("Arms only" on the robot's control page).
   Tilt and No sensors go to the robot in a small extra message (NTC1 kind 4) next to the hello.
   Robot code older than this ignores it: the page still opens, the tilt then stays at 0 and No
-  sensors must be set on the control page. Which way a positive tilt turns the head has not been
-  checked on the robot yet: try a small number first.
+  sensors must be set on the control page. On the robot a tilt of -5 looked up, so more looks
+  down as intended. The tilt can also be changed during teleop on the **Robot head** panel.
 - **No sensors is on by default**, because most operators have no motion trackers on. Switch it
   off only when the motion trackers are worn and calibrated.
 - **Start teleop.** Shows the four-letter word for the robot's control page, the page address
@@ -159,9 +159,11 @@ The setup screen is the app's launcher entry. It is for connecting to a live rob
 2. Pick the robot, **Start teleop**. Note the four-letter word.
 3. In a browser, open the robot's control page, type the word, start teleoperation mode there.
 4. In the headset: stand like the robot stands and face the way it faces, press
-   **X + Y + A + B** together and let go.
+   **X + Y + A + B** together and let go. The robot's head stays at the set tilt; it does not
+   follow your head.
 5. Press **X once**. Now each grip moves its own arm: hold the left grip for the left arm, the
    right grip for the right arm. Let go to pause that arm.
+   The Session panel says what is still missing, e.g. "Next: press X once".
 6. Basic motions. Hold the left **Menu** button for 1 s to send the arms home, then **Leave**.
 
 ## In the headset
@@ -172,8 +174,15 @@ over passthrough (the Android code draws them into pictures, the native code sho
 - **Status:** robot name, link (connected, searching for the robot, reconnected at an address),
   frames per second, body tracking (real, frozen, placeholder = no body data), the page word and
   "DEV" in dev mode.
-- **Session:** what the app can know from its own buttons. The robot does not report back, so
-  calibration and the robot's own state are not known here.
+- **Session:** what the robot reports, then the next step. Line 1, e.g. "Robot: teleop ON ·
+  live · calibrated · both arms"; line 2 in amber says what to do next (type the word, start
+  teleoperation mode, Go live, calibrate, press X once), or in green "Ready: hold a grip, that
+  arm follows". "head not set" means the robot did not take the head mode. The robot answers each
+  hello with a small state message (NTC1 kind 5). Robot code older than 0.4.0 sends none: then
+  the panel shows only what the app knows from its own buttons.
+- **Robot head** (only with Set position): **Up** and **Down** change the tilt in 5° steps while
+  teleop runs. The robot gets it at once; the headset remembers it for next time.
+- **Status chip "not sending"** (amber): nothing goes out to the robot, e.g. the network is gone.
 - **Tools:** Arms home (asks first), Help, Panels, Leave.
 - **Panels hide while an arm moves.** As soon as a grip is pressed firmly (one grip with No
   sensors, both grips otherwise) the panels disappear, so only the small status square in the
@@ -192,7 +201,9 @@ over passthrough (the Android code draws them into pictures, the native code sho
 
 ![Controller help](docs/controllers.svg)
 
-The panels work with the controller ray only while both grips are released. While the ray is on a
+The panels work with the controller ray only while both grips are released. A thin grey line comes
+out of each controller then; it turns violet and stops where it touches a panel. Point at a button
+and pull the index trigger. While the ray is on a
 panel, the app sends that hand's trigger as released, so pointing at a panel can never close a
 robot hand.
 

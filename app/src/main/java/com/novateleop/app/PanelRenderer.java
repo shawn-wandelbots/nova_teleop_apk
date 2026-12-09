@@ -26,7 +26,7 @@ import java.util.Locale;
  *   3 help (right)        4 ask / leaving bar (above the tools, pointer)   5 DEV readout (left, dev mode only)
  */
 final class PanelRenderer {
-    static final int STATUS = 0, SESSION = 1, TOOLS = 2, HELP = 3, ASK = 4, DEV = 5, PICK = 6;
+    static final int STATUS = 0, SESSION = 1, TOOLS = 2, HELP = 3, ASK = 4, DEV = 5, PICK = 6, HEAD = 7;
     private static final float Z = -1.2f;
 
     /** What the panel needs to know, set by TeleopActivity. */
@@ -35,6 +35,15 @@ final class PanelRenderer {
         boolean dev;
         /** "No sensors" (arms only): no body data is expected, and each grip moves its own arm (after X). */
         boolean noSensors;
+        /** Robot head in "set position": the Head panel (tilt Up / Down) is shown. */
+        boolean headLocked;
+        /** Current tilt, degrees (positive looks down). Changed by the Head panel, under the renderer's lock. */
+        int tiltDeg;
+    }
+
+    /** Called (on the panel thread) with the new tilt after an Up / Down press. */
+    interface TiltListener {
+        void onTilt(int deg);
     }
 
     private static final class Spec {
@@ -68,6 +77,7 @@ final class PanelRenderer {
             new Spec(ASK, 600, 190, 0.40f, -0.33f, 0.45f, true),
             new Spec(DEV, 600, 380, -0.56f, 0.12f, 0.45f, false),
             new Spec(PICK, 600, 420, 0.42f, -0.18f, 0.45f, true),
+            new Spec(HEAD, 520, 110, 0.42f, -0.66f, 0.40f, true),
     };
     private static final long MENU_HOLD_MS = 1000;
     private long menuSince = -1;
@@ -91,6 +101,7 @@ final class PanelRenderer {
     private boolean ptrTrigger, ptrInteractive = true, lastTrigger;
     private String link = "connected";
     private String word = "";
+    private int robotState = -1;       // the robot's last state datagram, -1: none (older robot code)
     private long helpUntil;
     private boolean helpOn;
     private long leavingSince = -1;
@@ -108,6 +119,7 @@ final class PanelRenderer {
     private static final String PREFS = "panels", PREF_PINS = "pinned";
     private Runnable onLeave;
     private Runnable onHome;
+    private TiltListener onTilt;
 
     PanelRenderer(Context ctx, Info info) {
         this.ctx = ctx;
@@ -134,6 +146,10 @@ final class PanelRenderer {
     void setActions(Runnable onLeave, Runnable onHome) {
         this.onLeave = onLeave;
         this.onHome = onHome;
+    }
+
+    void setTiltListener(TiltListener l) {
+        onTilt = l;
     }
 
     void start() {
@@ -217,6 +233,11 @@ final class PanelRenderer {
         this.word = w;
     }
 
+    synchronized void setRobotState(int st) {
+        if (st != robotState) dirty = true;
+        robotState = st;
+    }
+
     synchronized long sendErrors() {
         return sendErrors;
     }
@@ -238,6 +259,7 @@ final class PanelRenderer {
         public void run() {
             if (!running) return;
             boolean leave = false, goHome = false;
+            int newTilt = Integer.MIN_VALUE;
             synchronized (PanelRenderer.this) {
                 long now = SystemClock.elapsedRealtime();
                 boolean interactive = PanelLogic.interactive(lGrip, rGrip);
@@ -265,6 +287,15 @@ final class PanelRenderer {
                     } else if (hov == 2) {
                         pickOn = !pickOn;
                         if (pickOn) helpOn = false;           // they share the space on the right
+                    } else if (ptrPanel == HEAD && ptrInteractive && info.headLocked) {
+                        int b = headButtonAt(ptrU, ptrV);
+                        if (b >= 0) {
+                            int t = PanelLogic.nextTilt(info.tiltDeg, b == 0 ? -1 : 1);
+                            if (t != info.tiltDeg) {
+                                info.tiltDeg = t;
+                                newTilt = t;
+                            }
+                        }
                     } else if (ptrPanel == PICK && ptrInteractive) {
                         int r = pickRowAt(ptrU, ptrV);
                         if (r >= 0 && r < pickNames().length) {
@@ -298,6 +329,7 @@ final class PanelRenderer {
                 if (home.asking(now) || leavingSince >= 0) dirty = true;
             }
             if (goHome && onHome != null) onHome.run();
+            if (newTilt != Integer.MIN_VALUE && onTilt != null) onTilt.onTilt(newTilt);
             if (leave && onLeave != null) onLeave.run();
             boolean d;
             synchronized (PanelRenderer.this) {
@@ -336,6 +368,16 @@ final class PanelRenderer {
         return -1;
     }
 
+    // Head panel (HEAD 520x110): Up, the value, Down
+    private static final RectF[] HEAD_BTN = {new RectF(16, 16, 156, 94), new RectF(364, 16, 504, 94)};
+
+    private static int headButtonAt(float u, float v) {
+        for (int i = 0; i < HEAD_BTN.length; i++) {
+            if (HEAD_BTN[i].contains(u * 520, v * 110)) return i;
+        }
+        return -1;
+    }
+
     private static int askButtonAt(float u, float v) {
         for (int i = 0; i < ASK_BTN.length; i++) {
             if (ASK_BTN[i].contains(u * 600, v * 190)) return i;
@@ -366,6 +408,7 @@ final class PanelRenderer {
             if (s.id == DEV) visible = info.dev;
             if (s.id == ASK) visible = asking || leaving || note.length() > 0;
             if (s.id == PICK) visible = pickVisible && !leaving;
+            if (s.id == HEAD) visible = info.headLocked && !leaving;
             if (moving && !leaving) {
                 // An arm follows: only pinned panels stay. Holding Menu for "arms home" shows its bar and note.
                 if (s.id == STATUS) visible &= pins.pinned("status");
@@ -391,6 +434,7 @@ final class PanelRenderer {
                         case ASK: drawAsk(s, asking, leaving); break;
                         case DEV: drawDev(s); break;
                         case PICK: drawPick(s); break;
+                        case HEAD: drawHead(s); break;
                         default: break;
                     }
                     drawCursor(s);
@@ -422,6 +466,16 @@ final class PanelRenderer {
         c.drawText(s, x, y, text);
     }
 
+    /** A label that shrinks (down to 70 %) so it ends before maxRight instead of running off the panel. */
+    private void labelFit(Canvas c, String s, float x, float y, float size, float maxRight, int color, boolean bold) {
+        text.setTextSize(size);
+        text.setFakeBoldText(bold);
+        float w = text.measureText(s);
+        float room = maxRight - x;
+        if (w > room) size = Math.max(size * 0.7f, size * room / w);
+        label(c, s, x, y, size, color, bold);
+    }
+
     private float chip(Canvas c, String s, float x, float y, int color) {
         text.setTextSize(28);
         text.setFakeBoldText(false);
@@ -445,7 +499,9 @@ final class PanelRenderer {
         }
         float x = 24;
         boolean searching = link.startsWith("searching");
-        x = chip(c, link, x, 112, searching ? cWarning : cSuccess);
+        // "connected" only while data really goes out: a send that keeps failing is not a connection.
+        String linkText = !searching && !sending ? "not sending" : link;
+        x = chip(c, linkText, x, 112, searching || !sending ? cWarning : cSuccess);
         x = chip(c, String.format(Locale.US, "%.0f fps", fps), x, 112, cMuted);
         // With No sensors the robot ignores body data, so a frozen or missing body is not a warning.
         String b = info.noSensors ? "no sensors: arms only" : body == 1 ? "tracking: real"
@@ -459,8 +515,8 @@ final class PanelRenderer {
     private void drawSession(Spec s) {
         Canvas c = s.canvas;
         card(c, s.w, s.h);
-        label(c, "Session, from the buttons of this app", 24, 44, 24, cMuted, false);
-        label(c, session.line(), 24, 90, 32, cText, true);
+        label(c, robotState >= 0 ? "Session" : "Session, from the buttons of this app", 24, 44, 24, cMuted, false);
+        labelFit(c, session.line(robotState), 24, 90, 32, s.w - 24, cText, true);
         float mp = menuProgress();
         if (mp > 0f) {
             label(c, "Holding Menu: arms go home", 24, 128, 22, cWarning, true);
@@ -469,8 +525,14 @@ final class PanelRenderer {
             fill.setColor(cWarning);
             c.drawRoundRect(new RectF(24, 138, 24 + (s.w - 48) * mp, 158), 10, 10, fill);
         } else {
-            label(c, "The robot does not report back: calibration and", 24, 128, 22, cMuted, false);
-            label(c, "its own state are not known here.", 24, 156, 22, cMuted, false);
+            PanelLogic.RobotView rv = PanelLogic.robotView(robotState, info.noSensors);
+            if (rv == null) {
+                label(c, "The robot does not report back: calibration and", 24, 128, 22, cMuted, false);
+                label(c, "its own state are not known here.", 24, 156, 22, cMuted, false);
+            } else {
+                labelFit(c, rv.line1, 24, 128, 22, s.w - 24, cMuted, false);
+                labelFit(c, rv.line2, 24, 158, 24, s.w - 24, rv.warn ? cWarning : cSuccess, true);
+            }
         }
     }
 
@@ -494,6 +556,33 @@ final class PanelRenderer {
             float tw = text.measureText(names[i]);
             c.drawText(names[i], r.centerX() - tw / 2, r.centerY() + 11, text);
         }
+    }
+
+    private void drawHead(Spec s) {
+        Canvas c = s.canvas;
+        card(c, s.w, s.h);
+        int hov = ptrPanel == HEAD && ptrInteractive ? headButtonAt(ptrU, ptrV) : -1;
+        String[] names = {"Up", "Down"};
+        for (int i = 0; i < 2; i++) {
+            RectF r = HEAD_BTN[i];
+            fill.setColor(hov == i ? cPrimary : cTonal);
+            c.drawRoundRect(r, 16, 16, fill);
+            text.setTextSize(30);
+            text.setFakeBoldText(true);
+            text.setColor(cText);
+            float tw = text.measureText(names[i]);
+            c.drawText(names[i], r.centerX() - tw / 2, r.centerY() + 11, text);
+        }
+        text.setTextSize(20);
+        text.setFakeBoldText(false);
+        text.setColor(cMuted);
+        String t1 = "Robot head";
+        c.drawText(t1, 260 - text.measureText(t1) / 2, 44, text);
+        text.setTextSize(30);
+        text.setFakeBoldText(true);
+        text.setColor(cText);
+        String t2 = PanelLogic.tiltText(info.tiltDeg);
+        c.drawText(t2, 260 - text.measureText(t2) / 2, 84, text);
     }
 
     private void drawHelp(Spec s) {

@@ -21,6 +21,20 @@ public final class SessionHostTest {
         check(hex(WebSessionCodec.options(0x12345678, "LAMP", 20, true))
                 .equals("4e54433101045401785634124c414d50769630b9"), "options bytes (same as the robot's session.py)");
         check(WebSessionCodec.options(1, "LAMP", -30, false)[6] == 34, "tilt -30 is sent as 34");
+        // robot state (kind 5): bytes made by the robot's session.py pack_state
+        byte[] st = new byte[20];
+        String sh = "4e54433101057300785634124c414d505c4544c2";
+        for (int i = 0; i < 20; i++) st[i] = (byte) Integer.parseInt(sh.substring(2 * i, 2 * i + 2), 16);
+        int bits = WebSessionCodec.parseState(st, 20, 0x12345678, "LAMP");
+        check(bits == (WebSessionCodec.STATE_UNLOCKED | WebSessionCodec.STATE_TELEOP | WebSessionCodec.STATE_CALIB_KNOWN
+                | WebSessionCodec.STATE_CALIBRATED | WebSessionCodec.STATE_INCR_KNOWN), "state bits from the robot's bytes");
+        check(WebSessionCodec.parseState(st, 20, 0x12345679, "LAMP") == -1, "state of another session is ignored");
+        check(WebSessionCodec.parseState(st, 20, 0x12345678, "LAMB") == -1, "state with another word is ignored");
+        check(WebSessionCodec.parseState(st, 19, 0x12345678, "LAMP") == -1, "short state is ignored");
+        st[6] ^= 1;
+        check(WebSessionCodec.parseState(st, 20, 0x12345678, "LAMP") == -1, "state with a bad checksum is ignored");
+        byte[] helloDg = WebSessionCodec.pack(WebSessionCodec.HELLO, 0x12345678, "LAMP");
+        check(WebSessionCodec.parseState(helloDg, 20, 0x12345678, "LAMP") == -1, "a hello is not a state");
         for (int[] bad : new int[][] {{61, 0}, {-31, 0}}) {
             try {
                 WebSessionCodec.options(1, "LAMP", bad[0], bad[1] == 1);

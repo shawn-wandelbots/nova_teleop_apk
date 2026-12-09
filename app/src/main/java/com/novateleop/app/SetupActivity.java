@@ -907,6 +907,8 @@ public class SetupActivity extends Activity {
         i.putExtra("robot_label", label);
         i.putExtra("robot_dev", dev);
         i.putExtra("no_sensors", s.noSensors);
+        i.putExtra("head_control", s.headControl);
+        i.putExtra("head_tilt", s.headTiltDeg);
         try {
             startActivity(i);
         } catch (RuntimeException e) {

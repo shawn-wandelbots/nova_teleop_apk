@@ -40,6 +40,7 @@ const char* const kHandName[2] = {"left", "right"};
 // Head-locked status square: centre in VIEW space (metres) and half edge length.
 constexpr float kIndicatorPos[3] = {0.0f, -0.20f, -1.0f};
 constexpr float kIndicatorHalf = 0.012f;
+constexpr float kRayLength = 1.5f;      // m, a controller ray that hits no panel
 // The eye buffers only carry a transparent clear and the square: half resolution is plenty.
 constexpr float kRenderScale = 0.5f;
 
@@ -209,6 +210,14 @@ class App {
     int ptr_hand_ = -1;
     float ptr_u_ = -1, ptr_v_ = -1;
     bool ptr_trigger_ = false, ptr_interactive_ = true;
+    // Visible controller rays (VIEW space), drawn into the eye layer so the panel buttons can be found.
+    bool ray_on_[2] = {false, false};
+    bool ray_hit_[2] = {false, false};
+    float ray_a_[2][3] = {}, ray_b_[2][3] = {};
+    GLuint ray_prog_ = 0;
+    GLint ray_pos_loc_ = -1, ray_col_loc_ = -1;
+    void init_ray_gl();
+    void draw_rays(const XrView& view, int width, int height);
     uint64_t stats_ns_ = 0;
     uint64_t frames_total_ = 0;
     uint64_t fps_t_ns_ = 0;
@@ -267,6 +276,7 @@ class App {
              stat_body_invalid_joints_ = 0;
     bool last_menu_[2] = {false, false};
     std::chrono::steady_clock::time_point menu_down_since_{};
+    int input_logged_[4] = {-1, -1, -1, -1};   // trigger/grip, in steps of 0.05, as last logged
     bool menu_hold_fired_ = false;
 };
 
@@ -362,6 +372,7 @@ bool App::init_egl() {
         return false;
     }
     glGenFramebuffers(1, &fbo_);
+    init_ray_gl();
     LOGI("GL: %s / %s", (const char*)glGetString(GL_VERSION), (const char*)glGetString(GL_RENDERER));
     return true;
 }
@@ -1062,7 +1073,7 @@ void App::sample(XrTime display_time) {
     last_hand_[kRight] = hands[kRight];
     // Pointing at a panel with both grips released operates the panel, and must never close a robot hand:
     // the trigger of the pointing hand is sent as released for as long as the ray is on a panel.
-    update_pointer(t);
+    update_pointer(display_time);  // drawn for this display time, so located for it too
     if (ptr_panel_ >= 0 && ptr_interactive_ && ptr_hand_ >= 0 && ptr_hand_ < 2) hands[ptr_hand_].in.trigger = 0.f;
     f.left_valid = hands[kLeft].pose_ok && hands[kLeft].inputs_ok;
     f.right_valid = hands[kRight].pose_ok && hands[kRight].inputs_ok;
@@ -1198,6 +1209,7 @@ bool App::render_eyes(XrTime display_time, XrCompositionLayerProjectionView out[
                 glDisable(GL_SCISSOR_TEST);
             }
         }
+        draw_rays(views[e], sc.width, sc.height);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
@@ -1280,7 +1292,7 @@ int App::render_panels(XrCompositionLayerQuad out[kMaxPanels]) {
                 glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
                 glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, p.w, p.h, GL_RGBA, GL_UNSIGNED_BYTE, flipped.data());
                 glBindTexture(GL_TEXTURE_2D, 0);
-                glFinish();
+                glFlush();  // the runtime waits for the upload on release; glFinish stalled the frame loop
                 XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
                 xrReleaseSwapchainImage(sc.handle, &ri);
                 p.dirty = false;
@@ -1302,6 +1314,96 @@ int App::render_panels(XrCompositionLayerQuad out[kMaxPanels]) {
     return n;
 }
 
+// The controller rays: a thin line in each eye from the controller to the panel it hits (or 1.5 m).
+void App::init_ray_gl() {
+    // side runs -1..1 across the line: the edges fade out, so the thin line is smooth, not stepped.
+    const char* vs = "#version 300 es\nin vec3 pos;\nout float side;\n"
+                     "void main(){side=pos.z;gl_Position=vec4(pos.xy,0.0,1.0);}\n";
+    const char* fs = "#version 300 es\nprecision mediump float;\nuniform vec4 col;\nin float side;\nout vec4 o;\n"
+                     "void main(){o=col*(1.0-smoothstep(0.3,1.0,abs(side)));}\n";
+    auto compile = [](GLenum type, const char* src) -> GLuint {
+        GLuint sh = glCreateShader(type);
+        glShaderSource(sh, 1, &src, nullptr);
+        glCompileShader(sh);
+        GLint okc = 0;
+        glGetShaderiv(sh, GL_COMPILE_STATUS, &okc);
+        if (!okc) {
+            LOGE("ray shader did not compile");
+            glDeleteShader(sh);
+            return 0;
+        }
+        return sh;
+    };
+    GLuint v = compile(GL_VERTEX_SHADER, vs), f = compile(GL_FRAGMENT_SHADER, fs);
+    if (!v || !f) return;
+    GLuint prog = glCreateProgram();
+    glAttachShader(prog, v);
+    glAttachShader(prog, f);
+    glBindAttribLocation(prog, 0, "pos");
+    glLinkProgram(prog);
+    glDeleteShader(v);
+    glDeleteShader(f);
+    GLint linked = 0;
+    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        LOGE("ray shader did not link: no controller rays");
+        glDeleteProgram(prog);
+        return;
+    }
+    ray_prog_ = prog;
+    ray_pos_loc_ = 0;
+    ray_col_loc_ = glGetUniformLocation(prog, "col");
+}
+
+void App::draw_rays(const XrView& view, int width, int height) {
+    if (ray_prog_ == 0 || (!ray_on_[0] && !ray_on_[1])) return;
+    const XrQuaternionf& q = view.pose.orientation;
+    const XrQuaternionf qc{-q.x, -q.y, -q.z, q.w};
+    const float tl = tanf(view.fov.angleLeft), tr = tanf(view.fov.angleRight);
+    const float tu = tanf(view.fov.angleUp), td = tanf(view.fov.angleDown);
+    // VIEW-space point -> this eye's normalised device coordinates; false if behind the near limit.
+    auto to_ndc = [&](const float P[3], float out[2]) {
+        const float d[3] = {P[0] - view.pose.position.x, P[1] - view.pose.position.y, P[2] - view.pose.position.z};
+        float e[3];
+        rotate_by(qc, d, e);
+        if (e[2] > -0.05f) return false;
+        const float tx = e[0] / -e[2], ty = e[1] / -e[2];
+        out[0] = (tx - tl) / (tr - tl) * 2.f - 1.f;
+        out[1] = (ty - td) / (tu - td) * 2.f - 1.f;
+        return true;
+    };
+    glUseProgram(ray_prog_);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);  // premultiplied, like the layer
+    for (int h = 0; h < 2; ++h) {
+        if (!ray_on_[h]) continue;
+        float a[2], b[2];
+        float A[3] = {ray_a_[h][0], ray_a_[h][1], ray_a_[h][2]}, B[3] = {ray_b_[h][0], ray_b_[h][1], ray_b_[h][2]};
+        // Start the line a little in front of the controller so it does not cover it.
+        const float L = sqrtf((B[0] - A[0]) * (B[0] - A[0]) + (B[1] - A[1]) * (B[1] - A[1]) + (B[2] - A[2]) * (B[2] - A[2]));
+        if (L < 0.06f) continue;
+        for (int k = 0; k < 3; ++k) A[k] += (B[k] - A[k]) * (0.04f / L);
+        if (!to_ndc(A, a) || !to_ndc(B, b)) continue;
+        // A thin quad across the line, its edges faded in the shader.
+        float dx = (b[0] - a[0]) * width, dy = (b[1] - a[1]) * height;
+        const float dl = sqrtf(dx * dx + dy * dy);
+        if (dl < 1e-3f) continue;
+        const float px = 1.2f;  // half-width in pixels of this eye image (the fade eats the outer part)
+        const float nx = -dy / dl * 2.f * px / width, ny = dx / dl * 2.f * px / height;
+        const float quad[12] = {a[0] + nx, a[1] + ny, 1.f, a[0] - nx, a[1] - ny, -1.f,
+                                b[0] + nx, b[1] + ny, 1.f, b[0] - nx, b[1] - ny, -1.f};
+        // NOVA accent (violet) when on a panel, light grey otherwise; premultiplied alpha.
+        if (ray_hit_[h]) glUniform4f(ray_col_loc_, 0.55f * 0.9f, 0.45f * 0.9f, 1.0f * 0.9f, 0.9f);
+        else glUniform4f(ray_col_loc_, 0.85f * 0.6f, 0.85f * 0.6f, 0.9f * 0.6f, 0.6f);
+        glEnableVertexAttribArray(ray_pos_loc_);
+        glVertexAttribPointer(ray_pos_loc_, 3, GL_FLOAT, GL_FALSE, 0, quad);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glDisableVertexAttribArray(ray_pos_loc_);
+    }
+    glDisable(GL_BLEND);
+    glUseProgram(0);
+}
+
 // Where does a controller ray hit a panel? Only reported to Java; Java decides what it means.
 void App::update_pointer(XrTime t) {
     const bool interactive = last_hand_[kLeft].in.grip < kGripReleased && last_hand_[kRight].in.grip < kGripReleased;
@@ -1309,33 +1411,63 @@ void App::update_pointer(XrTime t) {
     int ptr_hand_now = -1;
     float u = -1, v = -1;
     bool trigger = false;
+    // The PICO runtime answers "aim relative to VIEW" with an identity pose (valid flags set), so
+    // the aim and the head are both located in the base space and the aim is taken into VIEW here.
+    XrSpaceLocation head{XR_TYPE_SPACE_LOCATION};
+    const bool head_ok = XR_SUCCEEDED(xrLocateSpace(view_space_, base_space_, t, &head)) &&
+                         (head.locationFlags & kPoseValid) == kPoseValid;
+    const XrQuaternionf hq = head.pose.orientation;
+    const XrQuaternionf hqc{-hq.x, -hq.y, -hq.z, hq.w};
     {
         std::lock_guard<std::mutex> lock(g_panel_mu);
-        for (int hh = 0; hh < 2 && panel < 0; ++hh) {
+        for (int hh = 0; hh < 2; ++hh) {
             const int h = hh == 0 ? kRight : kLeft;
+            ray_on_[h] = false;
+            ray_hit_[h] = false;
             if (aim_space_[h] == XR_NULL_HANDLE) continue;
             XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION};
-            if (XR_FAILED(xrLocateSpace(aim_space_[h], view_space_, t, &loc))) continue;
+            if (!head_ok || XR_FAILED(xrLocateSpace(aim_space_[h], base_space_, t, &loc))) continue;
             if ((loc.locationFlags & kPoseValid) != kPoseValid) continue;
             const float fwd[3] = {0.f, 0.f, -1.f};
-            float d[3];
-            rotate_by(loc.pose.orientation, fwd, d);
-            if (d[2] > -1e-3f) continue;
-            for (int i = 0; i < kMaxPanels; ++i) {
-                const PanelSlot& p = g_panels[i];
-                if (!p.visible || !p.pointer || p.w <= 0) continue;
-                const float tt = (p.z - loc.pose.position.z) / d[2];
-                if (tt <= 0.f) continue;
-                const float hx = loc.pose.position.x + tt * d[0] - p.x;
-                const float hy = loc.pose.position.y + tt * d[1] - p.y;
-                const float ph = p.width * (float)p.h / (float)p.w;
-                if (fabsf(hx) > p.width * 0.5f || fabsf(hy) > ph * 0.5f) continue;
-                panel = i;
-                ptr_hand_now = h;
-                u = (hx + p.width * 0.5f) / p.width;
-                v = (ph * 0.5f - hy) / ph;
-                trigger = last_hand_[h].inputs_ok && last_hand_[h].in.trigger > 0.6f;
-                break;
+            float dw[3], d[3];
+            rotate_by(loc.pose.orientation, fwd, dw);
+            rotate_by(hqc, dw, d);
+            {
+                const float rel[3] = {loc.pose.position.x - head.pose.position.x, loc.pose.position.y - head.pose.position.y,
+                                      loc.pose.position.z - head.pose.position.z};
+                float pv[3];
+                rotate_by(hqc, rel, pv);
+                loc.pose.position = {pv[0], pv[1], pv[2]};
+            }
+            // The ray shows while both grips are released (the panels can be used then).
+            float len = kRayLength;
+            ray_on_[h] = interactive;
+            if (d[2] <= -1e-3f) {
+                for (int i = 0; i < kMaxPanels; ++i) {
+                    const PanelSlot& p = g_panels[i];
+                    if (!p.visible || !p.pointer || p.w <= 0) continue;
+                    const float tt = (p.z - loc.pose.position.z) / d[2];
+                    if (tt <= 0.f) continue;
+                    const float hx = loc.pose.position.x + tt * d[0] - p.x;
+                    const float hy = loc.pose.position.y + tt * d[1] - p.y;
+                    const float ph = p.width * (float)p.h / (float)p.w;
+                    if (fabsf(hx) > p.width * 0.5f || fabsf(hy) > ph * 0.5f) continue;
+                    len = tt;
+                    ray_hit_[h] = true;
+                    if (panel < 0) {
+                        panel = i;
+                        ptr_hand_now = h;
+                        u = (hx + p.width * 0.5f) / p.width;
+                        v = (ph * 0.5f - hy) / ph;
+                        trigger = last_hand_[h].inputs_ok && last_hand_[h].in.trigger > 0.6f;
+                    }
+                    break;
+                }
+            }
+            for (int k = 0; k < 3; ++k) {
+                const float o = (&loc.pose.position.x)[k];
+                ray_a_[h][k] = o;
+                ray_b_[h][k] = o + len * d[k];
             }
         }
     }
@@ -1383,6 +1515,22 @@ void App::report_stats() {
                    fatal_ ? 1.f : (!cfg_ok_ ? 2.f : 0.f),
                    (float)sender_.reopens()};
     call_activity_stats(app_, v, 16);
+
+    // Trigger and grip values, logged when one changes by a step of 0.05 (at most ten lines a
+    // second, nothing while the controllers rest). Shows which physical button reaches which value
+    // and whether a grip gets to the robot's 0.9 "held" level.
+    int q[4];
+    const float raw[4] = {last_hand_[kLeft].in.trigger, last_hand_[kLeft].in.grip,
+                          last_hand_[kRight].in.trigger, last_hand_[kRight].in.grip};
+    bool changed = false;
+    for (int i = 0; i < 4; ++i) {
+        q[i] = (int)(raw[i] * 20.f + 0.5f);
+        if (q[i] != input_logged_[i]) changed = true;
+    }
+    if (changed) {
+        for (int i = 0; i < 4; ++i) input_logged_[i] = q[i];
+        LOGI("input: left trigger %.2f grip %.2f | right trigger %.2f grip %.2f", raw[0], raw[1], raw[2], raw[3]);
+    }
 }
 
 void App::frame() {
@@ -1566,10 +1714,14 @@ JNIEXPORT void JNICALL Java_com_novateleop_app_TeleopActivity_nativeSetPanel(JNI
     if (buf) {
         const jlong cap = env->GetDirectBufferCapacity(buf);
         const uint8_t* src = (const uint8_t*)env->GetDirectBufferAddress(buf);
-        if (src && cap >= (jlong)w * h * 4) {
+        const size_t n = (size_t)w * h * 4;
+        // Java pushes every visible panel on each redraw; only a panel whose pixels changed is
+        // uploaded again (an upload costs the frame loop time, and the frame rate is the ray's lag).
+        if (src && cap >= (jlong)n &&
+            (p.w != w || p.h != h || p.px.size() != n || memcmp(p.px.data(), src, n) != 0)) {
             p.w = w;
             p.h = h;
-            p.px.assign(src, src + (size_t)w * h * 4);
+            p.px.assign(src, src + n);
             p.dirty = true;
         }
     }
